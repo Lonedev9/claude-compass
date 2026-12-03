@@ -34,7 +34,8 @@ public static class QrPayload
         if (string.IsNullOrWhiteSpace(d) || d.Length > 4000) return null;
         try
         {
-            var bytes = Base64UrlTextEncoder.Decode(d.Trim());
+            // Tolerate standard base64 whose "+" was turned into a space by query-string decoding.
+            var bytes = Base64UrlTextEncoder.Decode(d.Trim().Replace(' ', '+'));
             var text = new UTF8Encoding(false, true).GetString(bytes);
             return ParseQuery(text);
         }

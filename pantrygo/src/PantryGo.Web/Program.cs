@@ -118,7 +118,11 @@ builder.Services.AddRateLimiter(o =>
         }));
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = builder.Configuration.GetValue("PantryGo:LoginRateLimitPerMinute", 10),
+            Window = TimeSpan.FromMinutes(1),
+        }));
 });
 
 builder.Services.AddSingleton(TimeProvider.System);
@@ -143,6 +147,8 @@ if (app.Configuration.GetValue("PantryGo:AutoMigrate", true))
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.MigrateAsync();
     await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
+    var sqliteVersion = await db.Database.SqlQueryRaw<string>("select sqlite_version() as Value").SingleAsync();
+    app.Logger.LogInformation("Database ready (SQLite {SqliteVersion}).", sqliteVersion);
     await RoleSeeder.EnsureRolesAsync(scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>());
     if (!(await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().GetUsersInRoleAsync(Roles.Admin)).Any())
     {
