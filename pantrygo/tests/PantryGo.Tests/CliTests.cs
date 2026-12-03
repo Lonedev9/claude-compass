@@ -49,7 +49,7 @@ public sealed class CliTests : IDisposable
         Assert.NotEqual(0, second.Code);
         Assert.Contains("already exists", second.Output);
 
-        var additional = await Run("An0therStrongPass\n", "create-admin", "--username", "boss2", "--email", "b2@example.test", "--password-stdin", "--additional");
+        var additional = await Run("An0therStrongPass\n", "create-admin", "--username", "boss2", "--password-stdin", "--additional"); // email optional
         Assert.True(additional.Code == 0, additional.Output);
 
         // Password is stored hashed, never in clear text.

@@ -52,7 +52,7 @@ public static class CliCommands
             default:
                 output.WriteLine("""
                     Commands:
-                      create-admin --username <name> --email <email> [--display-name <name>] [--password-stdin]
+                      create-admin --username <name> [--email <email>] [--display-name <name>] [--password-stdin]
                           Creates an Administrator account. The password is prompted for (not echoed),
                           or read from the first line of standard input with --password-stdin.
                           Refuses if an administrator already exists unless --additional is given.
@@ -74,9 +74,9 @@ public static class CliCommands
 
         var userName = options.GetValueOrDefault("username");
         var email = options.GetValueOrDefault("email");
-        if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(email))
+        if (string.IsNullOrWhiteSpace(userName))
         {
-            output.WriteLine("Both --username and --email are required.");
+            output.WriteLine("--username is required (--email is optional).");
             return 1;
         }
 
@@ -117,8 +117,8 @@ public static class CliCommands
         var user = new ApplicationUser
         {
             UserName = userName.Trim(),
-            Email = email.Trim(),
-            EmailConfirmed = true,
+            Email = string.IsNullOrWhiteSpace(email) ? null : email.Trim(),
+            EmailConfirmed = !string.IsNullOrWhiteSpace(email),
             DisplayName = options.GetValueOrDefault("display-name") ?? userName.Trim(),
             CreatedAtUtc = DateTime.UtcNow,
             LockoutEnabled = true,

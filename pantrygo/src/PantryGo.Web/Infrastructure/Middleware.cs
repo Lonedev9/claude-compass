@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -69,5 +70,23 @@ public class SecurityHeadersMiddleware(RequestDelegate next)
             return Task.CompletedTask;
         });
         return next(context);
+    }
+}
+
+/// <summary>
+/// Email is optional (shared pantry-tablet accounts have none) but, when given, must be unique.
+/// Replaces Identity's RequireUniqueEmail, which would make email mandatory.
+/// </summary>
+public sealed class OptionalUniqueEmailValidator : IUserValidator<ApplicationUser>
+{
+    public async Task<IdentityResult> ValidateAsync(UserManager<ApplicationUser> manager, ApplicationUser user)
+    {
+        var email = await manager.GetEmailAsync(user);
+        if (string.IsNullOrWhiteSpace(email)) return IdentityResult.Success;
+        var normalized = manager.NormalizeEmail(email);
+        var clash = await manager.Users.AnyAsync(u => u.NormalizedEmail == normalized && u.Id != user.Id);
+        return clash
+            ? IdentityResult.Failed(new IdentityError { Code = "DuplicateEmail", Description = $"Email '{email}' is already used by another account." })
+            : IdentityResult.Success;
     }
 }

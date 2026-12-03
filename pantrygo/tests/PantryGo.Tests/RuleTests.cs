@@ -182,6 +182,17 @@ public class TimeServiceTests
         Assert.Equal(new DateOnly(2026, 12, 4), t.Today);
     }
 
+    [Theory]
+    [InlineData("Arab Standard Time")]   // Windows ID used in production (Qatar, UTC+3)
+    [InlineData("Asia/Qatar")]           // IANA equivalent
+    public void Qatar_time_zone_resolves_to_utc_plus_3(string zone)
+    {
+        // 21:30 UTC on 3 Dec is 00:30 on 4 Dec in Doha.
+        var t = Create(zone, new DateTimeOffset(2026, 12, 3, 21, 30, 0, TimeSpan.Zero));
+        Assert.Equal(TimeSpan.FromHours(3), t.Zone.GetUtcOffset(DateTime.UtcNow));
+        Assert.Equal(new DateOnly(2026, 12, 4), t.Today);
+    }
+
     [Fact]
     public void UtcRange_covers_whole_local_days()
     {

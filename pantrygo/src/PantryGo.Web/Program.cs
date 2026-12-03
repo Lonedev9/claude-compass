@@ -62,11 +62,12 @@ builder.Services
         o.Lockout.MaxFailedAccessAttempts = 5;
         o.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
         o.Lockout.AllowedForNewUsers = true;
-        o.User.RequireUniqueEmail = true;
+        o.User.RequireUniqueEmail = false; // email optional; uniqueness enforced by OptionalUniqueEmailValidator
         o.SignIn.RequireConfirmedAccount = false;
     })
     .AddEntityFrameworkStores<AppDbContext>()
     .AddDefaultTokenProviders()
+    .AddUserValidator<OptionalUniqueEmailValidator>()
     .AddClaimsPrincipalFactory<AppClaimsPrincipalFactory>();
 
 builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.FromMinutes(5));

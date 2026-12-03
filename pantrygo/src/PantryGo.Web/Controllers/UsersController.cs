@@ -19,7 +19,7 @@ public sealed class UserCreateViewModel
 {
     [Required, StringLength(64, MinimumLength = 3), RegularExpression(@"^[A-Za-z0-9._@-]+$", ErrorMessage = "Use letters, digits and . _ @ - only.")]
     [Display(Name = "User name")] public string UserName { get; set; } = "";
-    [Required, EmailAddress] public string Email { get; set; } = "";
+    [EmailAddress, Display(Name = "Email (optional)")] public string? Email { get; set; }
     [Display(Name = "Display name"), StringLength(100)] public string? DisplayName { get; set; }
     [Required] public string Role { get; set; } = Roles.Staff;
     [Required, DataType(DataType.Password), Display(Name = "Temporary password")] public string Password { get; set; } = "";
@@ -29,7 +29,7 @@ public sealed class UserEditViewModel
 {
     public string Id { get; set; } = "";
     public string UserName { get; set; } = "";
-    [Required, EmailAddress] public string Email { get; set; } = "";
+    [EmailAddress, Display(Name = "Email (optional)")] public string? Email { get; set; }
     [Display(Name = "Display name"), StringLength(100)] public string? DisplayName { get; set; }
     [Required] public string Role { get; set; } = Roles.Staff;
     [Display(Name = "Account disabled")] public bool Disabled { get; set; }
@@ -70,8 +70,8 @@ public class UsersController(UserManager<ApplicationUser> users) : Controller
         var user = new ApplicationUser
         {
             UserName = model.UserName.Trim(),
-            Email = model.Email.Trim(),
-            EmailConfirmed = true,
+            Email = string.IsNullOrWhiteSpace(model.Email) ? null : model.Email.Trim(),
+            EmailConfirmed = !string.IsNullOrWhiteSpace(model.Email),
             DisplayName = string.IsNullOrWhiteSpace(model.DisplayName) ? model.UserName.Trim() : model.DisplayName.Trim(),
             MustChangePassword = true,
             CreatedAtUtc = DateTime.UtcNow,
@@ -96,7 +96,7 @@ public class UsersController(UserManager<ApplicationUser> users) : Controller
         if (user is null) return NotFound();
         return View(new UserEditViewModel
         {
-            Id = user.Id, UserName = user.UserName!, Email = user.Email!, DisplayName = user.DisplayName,
+            Id = user.Id, UserName = user.UserName!, Email = user.Email, DisplayName = user.DisplayName,
             Role = await users.IsInRoleAsync(user, Roles.Admin) ? Roles.Admin : Roles.Staff,
             Disabled = user.LockoutEnd > DateTimeOffset.UtcNow.AddYears(50),
         });
@@ -118,7 +118,8 @@ public class UsersController(UserManager<ApplicationUser> users) : Controller
             ModelState.AddModelError("", "You cannot disable your own account or remove your own administrator role.");
         if (!ModelState.IsValid) return View(model);
 
-        user.Email = model.Email.Trim();
+        user.Email = string.IsNullOrWhiteSpace(model.Email) ? null : model.Email.Trim();
+        user.NormalizedEmail = user.Email is null ? null : users.NormalizeEmail(user.Email);
         user.DisplayName = model.DisplayName?.Trim();
         user.LockoutEnd = model.Disabled ? DateTimeOffset.MaxValue : null;
         var update = await users.UpdateAsync(user);

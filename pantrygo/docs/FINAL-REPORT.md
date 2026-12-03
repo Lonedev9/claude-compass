@@ -2,7 +2,7 @@
 
 Date: 2026-12-03. Branch `claude/bold-ride-43vnzk`.
 
-**Summary.** The replacement is implemented, builds without warnings, passes 105 automated tests, and
+**Summary.** The replacement is implemented, builds without warnings, passes 108 automated tests, and
 was exercised end to end in a real browser. It has **not** been deployed to Windows Server/IIS, not loaded
 with real data, and not reviewed by users. It is ready for a **staging trial**, not for production cut-over.
 The existing Power Pages application was not touched.
@@ -46,13 +46,13 @@ Each line was checked by automated tests (T), the HTTP smoke run (S) or the head
 | `QrPayloadTests` | 9 | Encoding and decoding, legacy and space-mangled payloads, size limit, `d` precedence, parameter whitelist |
 | `OrderStatusRulesTests` | 12 | Every staff transition, final states, customer-cancel rule, status codes 1–4 |
 | `ModifierRulesTests` | 13 | Required/optional, single/multiple, foreign/duplicate modifiers, sweetener rule (including case), ordering |
-| `TimeServiceTests` | 3 | Business-time-zone "today", day ranges, a DST day without midnight |
+| `TimeServiceTests` | 5 | Business-time-zone "today", Qatar (UTC+3) by Windows and IANA ID, day ranges, a DST day without midnight |
 | `OrderServiceTests` | 20 | Placement and snapshot, spoofed names, merging, seat validation (9 cases), all rejection paths write nothing, inactive room/pantry/category, limits, status changes and conflicts, customer cancel, today's view per pantry, token lookup |
 | `ReportServiceTests` | 1 | Sums, cancelled exclusion, zero rows, sorting, date range |
-| `WebTests` | 44 | Full app pipeline: anonymous order → confirmation → cancel, antiforgery on API and forms, anonymous → login/401 on every staff area and the hub, no registration, Staff allowed/denied matrix, Admin pages, status API, audit fields, image upload validation, local QR, CSV injection, lockout, forced password change, weak password, disabled user, last-admin protection |
+| `WebTests` | 45 | Full app pipeline: anonymous order → confirmation → cancel, antiforgery on API and forms, anonymous → login/401 on every staff area and the hub, no registration, Staff allowed/denied matrix, Admin pages, status API, audit fields, image upload validation, local QR, CSV injection, lockout, forced password change, weak password, tablet account without email and unique emails, disabled user, last-admin protection |
 | `CliTests` | 3 | Real executable: `create-admin` policy, single-admin guard, `--additional`, hashed storage, `seed-demo` confirmation, `backup` integrity, `help` |
 
-Command: `dotnet test` gives **105 passed, 0 failed** (about 9 s). Unit and service tests use real SQLite built from the
+Command: `dotnet test` gives **108 passed, 0 failed** (about 11 s). Unit and service tests use real SQLite built from the
 migrations, not an in-memory fake.
 
 The manual and scripted runs (scripts were kept outside the repository) were:
@@ -84,7 +84,7 @@ These follow the approved scope or fix defects found in the source. All are desc
 ## 4. Gaps and open items
 
 1. **Data migration is not built.** The export contains schema only, with no rows. To carry over buildings, floors, pantries, rooms, seats, menu, images and (optionally) order history, a Dataverse data export is needed (CSV/Excel per table, plus menu-item note attachments for images). Integer keys deliberately match the Dataverse auto-number IDs, so room IDs, and therefore QR payloads, can be preserved. An import command can be written once a sample export is available.
-2. **Printed QR codes** from the Power Pages site encode the `*.powerappsportals.com` host. They reach this app only if the Power Pages site redirects `/Order/Order-Now` with its query string, which is a change to production that I have not made. Otherwise all rooms need reprinting from **Admin → QR Code Sheet**.
+2. **Printed QR codes** from the Power Pages site encode the `*.powerappsportals.com` host. **Decision: reprint** all rooms from **Admin → QR Code Sheet** once `pantry.msheireb.com` is live, so the old codes stop working at cut-over.
 3. **Power BI report** is not in the export, so its exact content could not be reproduced. The native report covers the BRD's consumption requirement. Any other Power BI visuals need specifying.
 4. **IIS deployment is unverified** (see [DEPLOY-IIS.md](DEPLOY-IIS.md)). The DPAPI key protection, WebSockets and file permissions paths run only on Windows.
 5. **Single-server design:** one IIS worker process, because SQLite, in-memory SignalR groups and rate limits run in one process. This is fine for a building-scale pantry service. Scaling out needs SQL Server and a SignalR backplane.
@@ -94,19 +94,26 @@ These follow the approved scope or fix defects found in the source. All are desc
 
 ## 5. Information needed before deployment
 
-| # | Needed | Why |
+Decisions received on 2026-12-03 are applied in the code and documents.
+
+| # | Item | Status |
 |---|---|---|
-| 1 | Target server (Windows Server version), who administers it, and the IIS site / app-pool naming convention | Install the Hosting Bundle and WebSockets, set up folders and permissions |
-| 2 | Public host name and TLS certificate | `PublicBaseUrl` (in QR codes), HTTPS binding |
-| 3 | Decision on old QR codes: **reprint** or a **redirect** on the Power Pages site | Cut-over plan (gap 2) |
-| 4 | Business time zone (e.g. `Arabian Standard Time`) | "Today" on dashboards and report dates |
-| 5 | Dataverse data export (tables and image attachments), and whether to migrate order history | Data migration (gap 1) |
-| 6 | Named initial administrator(s) | Run `create-admin` on the server |
-| 7 | Tablet sign-in policy: named staff accounts or one Staff account per pantry tablet | The dashboard now requires sign-in |
-| 8 | Backup destination and retention, and who monitors failures | Scheduled `backup` task |
-| 9 | Whether a reverse proxy or load balancer sits in front of IIS (its IPs) | `KnownProxies` for correct client IPs and secure cookies |
-| 10 | User acceptance testers and devices (iOS/Android browsers, dashboard tablets) | Areas not yet tested (§2) |
-| 11 | Order retention period, and any privacy requirements | Gap 7 |
+| 1 | Public host name | **Decided:** `pantry.msheireb.com`, set as `PublicBaseUrl` in [`deploy/appsettings.Production.json`](../deploy/appsettings.Production.json). TLS certificate for it still to be provided. |
+| 2 | Business time zone | **Decided:** UTC+3, i.e. `Arab Standard Time` (Qatar, no daylight saving). Covered by a test. |
+| 3 | Old QR codes | **Decided: reprint** all rooms from **Admin → QR Code Sheet** after go-live. No change to the Power Pages site is needed. |
+| 4 | Data | **Decided:** migrate from a Dataverse data export. **The export itself is still needed** (see below). Open question: include order history, or start with an empty order log? |
+| 5 | Accounts | **Decided:** Admins `dinup`, `sami`, `hanees`, `rijil` and a shared `admin`, plus one Staff login per pantry tablet. Email is now optional, so tablet accounts need none. See [OPERATIONS.md §2](OPERATIONS.md#2-users-and-roles). |
+| 6 | Backup destination, retention, monitoring | **Not decided yet.** Local backups in `D:\PantryGoData\backups` work until then. |
+| 7 | Reverse proxy or load balancer in front of IIS | **Not decided yet.** Leave `KnownProxies` empty if IIS faces clients directly. |
+| 8 | Target server (Windows Server version, administrator, folder layout) | Still needed. |
+| 9 | User acceptance testers and devices | Still needed. |
+| 10 | Order retention period / privacy requirements | Still needed. |
+
+**What the Dataverse export should contain.** The preferred source is the Configuration Migration Tool: a `data.zip` export of
+the PantryGo tables (`cr844_*`: building, floor, pantry, room, seat, menu category, menu item, modifier group, modifier,
+menu item–modifier group link, and optionally order master / order item detail / order item modifier) **plus the notes
+(annotation) attached to menu items**, which hold the images. A CSV/Excel export per table also works if it includes the
+auto-number ID columns and the lookup columns. With a sample, the import command can be written and tested.
 
 ## 6. Suggested path to go-live
 
@@ -114,4 +121,4 @@ These follow the approved scope or fix defects found in the source. All are desc
 2. Write and run the data import from a Dataverse export, then compare counts and spot-check rooms and menus.
 3. Hold user acceptance testing with pantry staff on the real tablets and customers on real phones.
 4. Take a backup and test a restore ([OPERATIONS.md](OPERATIONS.md)).
-5. Cut over: reprint QR codes or add the redirect, and keep the Power Pages site read-only for a fallback period.
+5. Cut over: reprint and replace the QR codes, and keep the Power Pages site read-only for a fallback period.

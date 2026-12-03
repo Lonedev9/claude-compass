@@ -60,7 +60,7 @@ cd pantrygo
 dotnet test
 ```
 
-There are 105 tests: unit tests for rules, service tests on real SQLite, HTTP integration tests through the full middleware pipeline, and CLI tests. See the final report for coverage.
+There are 108 tests: unit tests for rules, service tests on real SQLite, HTTP integration tests through the full middleware pipeline, and CLI tests. See the final report for coverage.
 
 ## Command line
 
@@ -83,7 +83,7 @@ Settings come from `appsettings.json`, then `appsettings.{Environment}.json`, th
 | `ConnectionStrings:PantryGo` | `Data Source=pantrygo.db` | SQLite database. A relative path is resolved against `DataDirectory`. |
 | `PantryGo:DataDirectory` | `<app>/App_Data` | Folder for the database, `keys/` and `backups/`. **In production, set an absolute path outside the site folder.** |
 | `PantryGo:PublicBaseUrl` | *(request URL)* | Absolute URL encoded into QR codes, e.g. `https://pantry.example.com`. **Set this before printing QR codes.** |
-| `PantryGo:TimeZone` | *(server local)* | Windows or IANA time-zone ID. It defines "today" on the dashboard and the report's date ranges (e.g. `Arabian Standard Time`). |
+| `PantryGo:TimeZone` | *(server local)* | Windows or IANA time-zone ID. It defines "today" on the dashboard and the report's date ranges (production: `Arab Standard Time`, UTC+3). |
 | `PantryGo:AutoMigrate` | `true` | Apply pending migrations at startup. |
 | `PantryGo:UseHttpsRedirection` | `true` | Redirect HTTP to HTTPS (false in Development). |
 | `PantryGo:KnownProxies` | `[]` | IP addresses of a reverse proxy/load balancer whose `X-Forwarded-For`/`-Proto` headers are trusted. Leave empty when IIS faces clients directly. |

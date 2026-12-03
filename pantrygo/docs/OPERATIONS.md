@@ -15,7 +15,7 @@ logon to the server.
 
 ```powershell
 cd D:\Sites\PantryGo
-.\PantryGo.Web.exe create-admin --username jsmith --email j.smith@yourcompany.com --display-name "Jane Smith"
+.\PantryGo.Web.exe create-admin --username sami --display-name "Sami"
 ```
 
 - You are prompted for the password twice, and it is not echoed. Policy: at least 12 characters, with at least one upper-case letter, one lower-case letter and one digit.
@@ -43,9 +43,19 @@ Security behavior:
 - An account locks for 15 minutes after 5 failed sign-ins. The sign-in page is also rate-limited per IP address.
 - A staff session lasts 12 hours (sliding). With "Keep me signed in", the cookie survives a browser restart.
 
-**Pantry tablets.** The operator dashboard needs a Staff sign-in. In the Power Pages site it was anonymous. Decide whether each tablet uses
-a named staff account or a dedicated per-pantry Staff account (for example `pantry-3n`), and tick
-"Keep me signed in" on the tablet. A dedicated account can be disabled on its own if a tablet is lost.
+**Agreed accounts (decided 2026-12-03).** Email is optional for every account. When an email is given, it must be unique.
+
+| User name | Role | Who | How it is created |
+|---|---|---|---|
+| `sami` (or whichever of the four goes first) | Admin | Sami | `create-admin` on the server (§1) |
+| `dinup`, `hanees`, `rijil` | Admin | Dinup, Hanees, Rijil | **Admin → Users → New user** by the first administrator, each with a temporary password |
+| `admin` | Admin | Shared administrator login | Same as above. A shared account's changes appear in audit fields as "admin", not as a person. Give it a long password held by a named owner, and prefer the personal accounts for day-to-day work. |
+| `pantry-<name>`, e.g. `pantry-3n` | Staff | One per pantry tablet | Same as above, with no email. On the tablet, sign in, tick **Keep me signed in**, and open the dashboard URL from **Admin → Pantry Config**. |
+
+A pantry account can see and update every pantry's dashboard, as in the source, where any device could open any `PantryID`.
+Disable a single pantry account if its tablet is lost.
+
+Passwords are chosen at creation time and are never stored in these documents or the repository.
 
 ## 3. Day-to-day administration
 

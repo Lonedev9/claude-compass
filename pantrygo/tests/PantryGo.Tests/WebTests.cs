@@ -430,6 +430,33 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
     }
 
     [Fact]
+    public async Task Pantry_tablet_account_can_be_created_without_email_and_emails_stay_unique()
+    {
+        var admin = await SignIn("admin", AppFactory.AdminPassword);
+        async Task<HttpResponseMessage> Create(string user, string email)
+        {
+            var page = await admin.GetStringAsync("/Users/Create");
+            return await admin.PostAsync("/Users/Create", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["UserName"] = user, ["Email"] = email, ["DisplayName"] = "", ["Role"] = Roles.Staff,
+                ["Password"] = "TabletPassw0rd1", ["__RequestVerificationToken"] = Token(page),
+            }));
+        }
+        Assert.Equal(HttpStatusCode.Redirect, (await Create("pantry-3n", "")).StatusCode);
+        Assert.Equal(HttpStatusCode.Redirect, (await Create("pantry-3s", "")).StatusCode);   // two accounts without email
+        Assert.Equal(HttpStatusCode.Redirect, (await Create("dup1", "same@example.test")).StatusCode);
+        var dup = await Create("dup2", "SAME@example.test");
+        Assert.Equal(HttpStatusCode.OK, dup.StatusCode);
+        Assert.Contains("already used", await dup.Content.ReadAsStringAsync());
+
+        using var scope = factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var tablet = await users.FindByNameAsync("pantry-3n");
+        Assert.Null(tablet!.Email);
+        Assert.True(await users.IsInRoleAsync(tablet, Roles.Staff));
+    }
+
+    [Fact]
     public async Task Weak_passwords_are_rejected_when_creating_users()
     {
         var admin = await SignIn("admin", AppFactory.AdminPassword);

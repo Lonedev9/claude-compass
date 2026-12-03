@@ -15,7 +15,7 @@
   Install-WindowsFeature Web-Server, Web-WebSockets, Web-Static-Content, Web-Http-Errors, Web-Http-Logging, Web-Mgmt-Console
   ```
 - The **ASP.NET Core 10.0 Hosting Bundle** (latest 10.0.x patch) from https://dotnet.microsoft.com/download/dotnet/10.0. Install it **after** IIS, then run `iisreset`.
-- A TLS certificate for the public host name, for example `pantry.yourcompany.com`.
+- A TLS certificate for the public host name, `pantry.msheireb.com`.
 
 ## 2. Build the release package
 
@@ -54,7 +54,7 @@ Set-ItemProperty IIS:\AppPools\PantryGo -Name processModel.loadUserProfile -Valu
 Set-ItemProperty IIS:\AppPools\PantryGo -Name processModel.idleTimeout -Value '00:00:00' # keep dashboards connected
 Set-ItemProperty IIS:\AppPools\PantryGo -Name startMode -Value AlwaysRunning
 Set-ItemProperty IIS:\AppPools\PantryGo -Name processModel.maxProcesses -Value 1        # REQUIRED: see note
-New-Website -Name PantryGo -PhysicalPath D:\Sites\PantryGo -ApplicationPool PantryGo -HostHeader pantry.yourcompany.com -Port 443 -Ssl
+New-Website -Name PantryGo -PhysicalPath D:\Sites\PantryGo -ApplicationPool PantryGo -HostHeader pantry.msheireb.com -Port 443 -Ssl
 # then bind the certificate to the https binding in IIS Manager (or with netsh / New-WebBinding -SslFlags 1)
 
 icacls D:\Sites\PantryGo  /grant "IIS AppPool\PantryGo:(OI)(CI)RX"
@@ -69,21 +69,22 @@ Add an HTTP (port 80) binding only if you want the app to redirect HTTP to HTTPS
 
 ## 5. Configuration
 
-Create `D:\Sites\PantryGo\appsettings.Production.json`. Use this file rather than IIS environment variables, because
+Copy [`deploy/appsettings.Production.json`](../deploy/appsettings.Production.json) to `D:\Sites\PantryGo\appsettings.Production.json`
+and adjust `DataDirectory` if the data folder is elsewhere. Use this file rather than IIS environment variables, because
 the server command line (`create-admin`, `backup`) reads it too:
 
 ```json
 {
   "PantryGo": {
     "DataDirectory": "D:\\PantryGoData",
-    "PublicBaseUrl": "https://pantry.yourcompany.com",
-    "TimeZone": "Arabian Standard Time"
+    "PublicBaseUrl": "https://pantry.msheireb.com",
+    "TimeZone": "Arab Standard Time"
   }
 }
 ```
 
 - `PublicBaseUrl`: the address encoded into the QR codes this app prints. QR codes printed by the Power Pages site contain the Power Pages host name (`*.powerappsportals.com`), which cannot be pointed at your IIS server. They keep working only if that site redirects `/Order/Order-Now` to this application, which is a change to the Power Pages site and has not been made. Otherwise reprint the codes with **Admin → QR Code Sheet**. The `?d=` format is the same, so a redirect that keeps the query string is enough. See the final report.
-- `TimeZone`: a Windows time-zone ID (`Get-TimeZone -ListAvailable`). It defines "today" for dashboards and reports.
+- `TimeZone`: `Arab Standard Time` is the Windows ID for UTC+3 (Qatar; no daylight saving). It defines "today" for dashboards and reports. Do not confuse it with `Arabian Standard Time`, which is UTC+4.
 - `KnownProxies`: only if a reverse proxy or load balancer terminates TLS in front of IIS, for example `"KnownProxies": ["10.0.0.5"]`. Without it, all customers would share the proxy's IP for rate limiting, and cookies would not be marked Secure.
 - Other options are listed in [README.md](../README.md#configuration).
 
@@ -95,14 +96,14 @@ This file is not part of the publish output, so normal file-copy deployments kee
 Start-WebAppPool PantryGo
 cd D:\Sites\PantryGo
 .\PantryGo.Web.exe migrate                     # optional: the site also migrates on start; prints the database path
-.\PantryGo.Web.exe create-admin --username jsmith --email j.smith@yourcompany.com
+.\PantryGo.Web.exe create-admin --username sami --display-name "Sami"   # see OPERATIONS.md §2 for the agreed accounts
 ```
 
 Run the CLI as an administrator account on the server. If the database file was first created by the app pool,
 the account you run the CLI as also needs Modify on `D:\PantryGoData`. Check that the `Database:` line printed
 by each command shows `D:\PantryGoData\pantrygo.db`.
 
-Browse to `https://pantry.yourcompany.com/Account/Login` and sign in. See [OPERATIONS.md](OPERATIONS.md) for users, backups and restore.
+Browse to `https://pantry.msheireb.com/Account/Login` and sign in. See [OPERATIONS.md](OPERATIONS.md) for users, backups and restore.
 
 ## 7. Smoke test after deployment
 
