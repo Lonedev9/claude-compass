@@ -125,6 +125,20 @@ builder.Services.AddRateLimiter(o =>
         }));
 });
 
+// ---- Reverse proxy (optional): trust X-Forwarded-For/Proto only from the listed proxy IPs ----
+var knownProxies = builder.Configuration.GetSection("PantryGo:KnownProxies").Get<string[]>() ?? [];
+if (knownProxies.Length > 0)
+{
+    builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(o =>
+    {
+        o.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+                           | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
+        o.KnownIPNetworks.Clear();
+        o.KnownProxies.Clear();
+        foreach (var ip in knownProxies) o.KnownProxies.Add(System.Net.IPAddress.Parse(ip));
+    });
+}
+
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TimeService>();
 builder.Services.AddScoped<LocationService>();
@@ -156,6 +170,7 @@ if (app.Configuration.GetValue("PantryGo:AutoMigrate", true))
     }
 }
 
+if (knownProxies.Length > 0) app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error");

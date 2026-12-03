@@ -1,17 +1,25 @@
 # Progress log (resume point)
 
-Each entry is a checkpoint; the matching git commit is on branch `claude/bold-ride-43vnzk`.
+Each entry is a checkpoint, and each has a matching git commit on branch `claude/bold-ride-43vnzk`.
 
 ## 2026-12-03
 - [x] Installed .NET SDK 10.0.404 (runtime 10.0.15). Network allowlist: builds.dotnet.microsoft.com, dot.net, ci.dot.net.
-- [x] Extracted and inspected export; findings in `docs/SOURCE-INVENTORY.md`.
-- [x] Created solution `PantryGo.sln` (src/PantryGo.Web, tests/PantryGo.Tests). Packages pinned to 10.0.15 (net10.0 LTS); `dotnet list package --vulnerable --include-transitive` clean.
-- [ ] Domain + EF Core + Identity + migrations
-- [ ] Customer ordering
-- [ ] Staff workflows (dashboard, pantry config, orders, SignalR)
-- [ ] Admin CRUD, QR, users, reports
-- [ ] Tests green
-- [ ] Docs + final report
+- [x] Extracted and inspected the export. Findings are in `docs/SOURCE-INVENTORY.md`.
+- [x] Created solution `PantryGo.sln` (src/PantryGo.Web, tests/PantryGo.Tests). Packages pinned to 10.0.15 (net10.0 LTS).
+- [x] Domain, EF Core (SQLite), Identity, and the `InitialCreate` migration.
+- [x] Customer ordering and confirmation (`/Order/Order-Now`, `/Order/order-confirmation/{token}`).
+- [x] Staff workflows: dashboard with SignalR plus polling, pantry config, orders list.
+- [x] Admin CRUD, QR codes, users, consumption report, CLI (`create-admin`, `migrate`, `backup`, `seed-demo`).
+- [x] Smoke-tested over HTTP and in headless Chromium. Fixed missing antiforgery tokens on admin forms and noisy CLI logging.
+- [x] 105 automated tests green (`dotnet test`).
+- [x] `dotnet list package --vulnerable --include-transitive` is clean. SQLite 3.53.3 is logged at startup.
+- [x] `win-x64` publish output checked (no database, keys or dev settings; in-process web.config).
+- [x] Docs: README, OPERATIONS, DEPLOY-IIS, FINAL-REPORT.
+
+## Next (requires decisions or access; see FINAL-REPORT §5)
+- [ ] Staging deployment on Windows Server/IIS.
+- [ ] Data import from a Dataverse data export.
+- [ ] User acceptance testing on real phones and tablets.
 
 ## How to resume
 1. `export PATH=$HOME/.dotnet:$PATH`

@@ -24,6 +24,8 @@ public static class CliCommands
         await using var scope = app.Services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var db = sp.GetRequiredService<AppDbContext>();
+        if (command != "help")
+            output.WriteLine($"Database: {new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(db.Database.GetConnectionString()).DataSource}");
 
         switch (command)
         {
