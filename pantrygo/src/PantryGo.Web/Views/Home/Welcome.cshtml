@@ -1,0 +1,14 @@
+@{ ViewData["Title"] = "Welcome"; }
+<div class="cust-message">
+    <div class="icon">☕</div>
+    <h1>PantryGo</h1>
+    <p class="muted">To order, scan the QR code at your desk or meeting room with your phone camera.</p>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <div class="alert alert-warn">Your account has no PantryGo role. Ask an administrator for access.</div>
+    }
+    else
+    {
+        <p><a class="btn" href="/Account/Login">Staff sign-in</a></p>
+    }
+</div>

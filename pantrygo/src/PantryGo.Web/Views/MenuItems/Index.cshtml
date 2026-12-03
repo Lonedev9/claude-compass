@@ -1,0 +1,17 @@
+@model PagedList<MenuItem>
+@{ ViewData["Title"] = "Menu Items"; }
+<div class="page-head"><h1>Menu Items</h1><div class="actions"><a class="btn" href="/Admin/MenuItems/Create">+ New Menu Item</a></div></div>
+<partial name="_ActiveFilter" model='(Model.Q, Model.Active, "Search items or categories")' />
+<div class="table-wrap">
+<table class="table">
+    <thead><tr><th>Image</th><th>Menu item</th><th>Category</th><th>Description</th><th>Active</th><th>Created by</th><th></th></tr></thead>
+    <tbody>
+    @if (Model.Items.Count == 0) { <tr><td colspan="7" class="empty">No records.</td></tr> }
+    @foreach (var x in Model.Items)
+    {
+        <tr><td>@if (((HashSet<int>)ViewBag.WithImage).Contains(x.Id)) { <img class="thumb" src="/menu-images/@x.Id" alt="" loading="lazy" /> } else { <span class="muted small">No image</span> }</td><td>@x.Name</td><td>@x.MenuCategory?.Name</td><td>@x.Description</td><td><partial name="_Active" model="x.IsActive" /></td><td>@x.CreatedBy</td><td class="nowrap"><a href="/Admin/MenuItemModifierGroups?menuItemId=@x.Id&active=all">Modifier groups</a> · <a href="/Admin/MenuItems/Edit/@x.Id">Edit</a></td></tr>
+    }
+    </tbody>
+</table>
+</div>
+<partial name="_Pager" model="(Model.Page, Model.TotalPages, Model.TotalCount)" />

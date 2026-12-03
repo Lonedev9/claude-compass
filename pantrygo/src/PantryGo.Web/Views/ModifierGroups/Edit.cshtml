@@ -1,0 +1,22 @@
+@model ModifierGroup
+@{ var isNew = Model.Id == 0; ViewData["Title"] = (isNew ? "New " : "Edit ") + "Modifier Group"; }
+<div class="page-head"><h1>@(isNew ? "New Modifier Group" : "Edit Modifier Group")</h1></div>
+<form method="post" asp-antiforgery="true" class="card form" action="@(isNew ? "/Admin/ModifierGroups/Create" : "/Admin/ModifierGroups/Edit/" + Model.Id)">
+    <div asp-validation-summary="ModelOnly" class="validation-summary-errors"></div>
+    <div class="field"><label asp-for="Name">Modifier group name</label><input asp-for="Name" type="text" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+    <label class="check"><input asp-for="IsRequired" /> Required (customer must choose at least one option)</label>
+    <div class="field"><label asp-for="SelectionType">Selection type</label><select asp-for="SelectionType">@foreach (var v in Enum.GetValues<SelectionType>()) { <option value="@v">@v.Label()</option> }</select><span asp-validation-for="SelectionType" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="Description">Description</label><input asp-for="Description" type="text" /><span asp-validation-for="Description" class="field-validation-error"></span></div>
+    <label class="check"><input asp-for="IsActive" /> Active</label>
+    <div class="actions"><button class="btn" type="submit">Save</button><a class="btn btn-secondary" href="/Admin/ModifierGroups">Cancel</a></div>
+    @if (!isNew) { <partial name="_Audit" model="Model" /> }
+</form>
+@if (Model.Id != 0)
+{
+    <div class="card">
+        <h2>Modifiers in this group</h2>
+        @if (Model.Modifiers.Count == 0) { <p class="muted">No modifiers yet. A group with no active modifiers is not shown to customers.</p> }
+        else { <ul>@foreach (var m in Model.Modifiers.OrderBy(m => m.Name)) { <li>@m.Name @if (!m.IsActive) { <span class="badge badge-off">Inactive</span> } · <a href="/Admin/Modifiers/Edit/@m.Id">Edit</a></li> }</ul> }
+        <a class="btn btn-sm btn-secondary" href="/Admin/Modifiers/Create?groupId=@Model.Id">+ Add modifier</a>
+    </div>
+}

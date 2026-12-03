@@ -1,0 +1,15 @@
+@model UserCreateViewModel
+@{ ViewData["Title"] = "New user"; }
+<div class="page-head"><h1>New user</h1></div>
+<form method="post" class="card form" asp-action="Create">
+    <div asp-validation-summary="ModelOnly" class="validation-summary-errors"></div>
+    <div class="field"><label asp-for="UserName"></label><input asp-for="UserName" autocomplete="off" /><span asp-validation-for="UserName" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="Email"></label><input asp-for="Email" autocomplete="off" /><span asp-validation-for="Email" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="DisplayName"></label><input asp-for="DisplayName" /></div>
+    <div class="field"><label asp-for="Role"></label>
+        <select asp-for="Role"><option value="Staff">Staff (pantry operator)</option><option value="Admin">Administrator</option></select></div>
+    <div class="field"><label asp-for="Password"></label><input asp-for="Password" autocomplete="new-password" />
+        <span class="muted small">Give this to the user securely. They must change it at first sign-in. Minimum 12 characters with upper, lower and a digit.</span>
+        <span asp-validation-for="Password" class="field-validation-error"></span></div>
+    <div class="actions"><button class="btn" type="submit">Create user</button><a class="btn btn-secondary" href="/Users">Cancel</a></div>
+</form>

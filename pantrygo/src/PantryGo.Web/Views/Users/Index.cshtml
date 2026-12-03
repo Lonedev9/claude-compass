@@ -1,0 +1,26 @@
+@model List<UserRow>
+@{ ViewData["Title"] = "Users"; }
+<div class="page-head"><h1>Users</h1><div class="actions"><a class="btn" href="/Users/Create">+ New user</a></div></div>
+<p class="muted small">Staff can use the operator dashboard and order list. Administrators can also manage master data, menus, pantry devices, reports and users. There is no self-registration.</p>
+<div class="table-wrap">
+<table class="table">
+    <thead><tr><th>User name</th><th>Display name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    @foreach (var r in Model)
+    {
+        var disabled = r.User.LockoutEnd > DateTimeOffset.UtcNow.AddYears(50);
+        <tr>
+            <td>@r.User.UserName</td><td>@r.User.DisplayName</td><td>@r.User.Email</td>
+            <td><span class="badge @(r.Role == Roles.Admin ? "status-2" : "status-1")">@r.Role</span></td>
+            <td>
+                @if (disabled) { <span class="badge status-4">Disabled</span> }
+                else if (r.IsLocked) { <span class="badge status-2">Locked out</span> }
+                else { <span class="badge badge-on">Active</span> }
+                @if (r.User.MustChangePassword) { <span class="badge">Must change password</span> }
+            </td>
+            <td class="nowrap"><a href="/Users/Edit/@r.User.Id">Edit</a> · <a href="/Users/ResetPassword/@r.User.Id">Reset password</a></td>
+        </tr>
+    }
+    </tbody>
+</table>
+</div>

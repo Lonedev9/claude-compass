@@ -1,0 +1,22 @@
+@model Room
+@{ var isNew = Model.Id == 0; ViewData["Title"] = (isNew ? "New " : "Edit ") + "Room / Location"; }
+<div class="page-head"><h1>@(isNew ? "New Room / Location" : "Edit Room / Location")</h1></div>
+<form method="post" asp-antiforgery="true" class="card form" action="@(isNew ? "/Admin/Rooms/Create" : "/Admin/Rooms/Edit/" + Model.Id)">
+    <div asp-validation-summary="ModelOnly" class="validation-summary-errors"></div>
+    <div class="field"><label asp-for="Name">Room</label><input asp-for="Name" type="text" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="FloorId">Floor</label><select asp-for="FloorId" asp-items="(Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewBag.Floors"><option value="">— Select —</option></select><span asp-validation-for="FloorId" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="PantryId">Pantry (orders from this room go to this pantry)</label><select asp-for="PantryId" asp-items="(Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewBag.Pantries"><option value="">— Select —</option></select><span asp-validation-for="PantryId" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="LocationType">Location type</label><select asp-for="LocationType">@foreach (var v in Enum.GetValues<LocationType>()) { <option value="@v">@v.Label()</option> }</select><span asp-validation-for="LocationType" class="field-validation-error"></span></div>
+    <label class="check"><input asp-for="SeatNumberAllocated" /> Seat number allocated (customer must enter a seat number, 1–999)</label>
+    <label class="check"><input asp-for="IsActive" /> Active</label>
+    <div class="actions"><button class="btn" type="submit">Save</button><a class="btn btn-secondary" href="/Admin/Rooms">Cancel</a></div>
+    @if (!isNew) { <partial name="_Audit" model="Model" /> }
+</form>
+@if (Model.Id != 0)
+{
+    <div class="card">
+        <h2>QR code</h2>
+        <p><img src="/Admin/Rooms/Qr/@Model.Id" alt="QR code" width="200" height="200" /></p>
+        <div class="actions"><a class="btn btn-secondary" href="/Admin/Rooms/Qr/@Model.Id" download>⬇ Download PNG</a><a class="btn btn-secondary" href="/Admin/Rooms/QrSheet?ids=@Model.Id">🖨 Print</a><a class="btn btn-secondary" href="/Admin/Rooms/OrderLink/@Model.Id" target="_blank" rel="noopener">Order link</a></div>
+    </div>
+}

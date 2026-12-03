@@ -1,0 +1,17 @@
+@model PagedList<Seat>
+@{ ViewData["Title"] = "Seats / Locations"; }
+<div class="page-head"><h1>Seats / Locations</h1><div class="actions"><a class="btn" href="/Admin/Seats/Create">+ New Seat</a></div></div>
+<partial name="_ActiveFilter" model='(Model.Q, Model.Active, "Search seats or rooms")' />
+<div class="table-wrap">
+<table class="table">
+    <thead><tr><th>Seat</th><th>Room</th><th>Location type</th><th>Active</th><th>QR Code</th><th>Created by</th><th></th></tr></thead>
+    <tbody>
+    @if (Model.Items.Count == 0) { <tr><td colspan="7" class="empty">No records.</td></tr> }
+    @foreach (var x in Model.Items)
+    {
+        <tr><td>@x.Name</td><td>@x.Room?.Name</td><td>@x.LocationType.Label()</td><td><partial name="_Active" model="x.IsActive" /></td><td><a href="/Admin/Seats/Qr/@x.Id" target="_blank" rel="noopener"><img class="thumb" src="/Admin/Seats/Qr/@x.Id" alt="QR code for seat @x.Name" loading="lazy" /></a></td><td>@x.CreatedBy</td><td class="nowrap"><a href="/Admin/Seats/Edit/@x.Id">Edit</a></td></tr>
+    }
+    </tbody>
+</table>
+</div>
+<partial name="_Pager" model="(Model.Page, Model.TotalPages, Model.TotalCount)" />

@@ -1,0 +1,87 @@
+@model OrderNowViewModel
+@{
+    Layout = "_CustomerLayout";
+    ViewData["Title"] = "Order";
+    var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
+}
+<header class="cust-header">
+    <h1>Scan…Order…Refresh</h1>
+    @if (Model.Location is { } loc)
+    {
+        <div class="loc">@loc.Building · @loc.Floor · @loc.Room <span class="muted">(@loc.LocationType.Label())</span> — Pantry: @loc.Pantry</div>
+    }
+</header>
+
+@if (Model.Location is null)
+{
+    <div class="cust-message">
+        <div class="icon">📷</div>
+        <h2>Please scan the QR code at your table</h2>
+        <p class="muted">This ordering link is missing its location or the location is no longer active.
+            Scan the PantryGo QR code at your desk or meeting room to order.</p>
+    </div>
+}
+else if (Model.Menu.Count == 0)
+{
+    <div class="cust-message">
+        <div class="icon">☕</div>
+        <h2>The menu is not available right now</h2>
+        <p class="muted">Please try again later.</p>
+    </div>
+}
+else
+{
+    <nav class="chips" id="category-chips" aria-label="Menu categories"></nav>
+    <main class="menu-grid" id="menu-grid" aria-live="polite"></main>
+    <div class="cart-spacer"></div>
+
+    <div id="item-overlay" class="overlay" aria-hidden="true">
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="item-title">
+            <button type="button" class="close" id="item-close" aria-label="Close">&times;</button>
+            <h2 id="item-title"></h2>
+            <div class="sheet-scroll" id="item-options"></div>
+            <button type="button" class="btn btn-block btn-lg" id="add-btn" disabled>Add to Order</button>
+        </div>
+    </div>
+
+    <section id="cart" class="cart hidden" aria-label="Cart">
+        <div class="cart-inner">
+            <div class="cart-head">
+                <b>Cart: <span class="count" id="cart-count">0</span> item(s)</b>
+                <button type="button" class="btn btn-sm btn-secondary" id="clear-btn">Clear All</button>
+            </div>
+            <div class="cart-list" id="cart-list"></div>
+            @if (Model.Location.SeatRequired)
+            {
+                <div class="seat-field">
+                    <label for="seat-input">Seat Number <span class="text-danger">*</span></label>
+                    <input type="text" id="seat-input" maxlength="3" inputmode="numeric" pattern="[0-9]*" autocomplete="off" required aria-required="true" aria-describedby="seat-msg" />
+                    <div class="seat-msg hidden" id="seat-msg">Seat number is required.</div>
+                </div>
+            }
+            <button type="button" class="btn btn-block btn-lg" id="place-btn">Place Order</button>
+        </div>
+    </section>
+
+    <div id="progress-overlay" class="overlay center" aria-hidden="true">
+        <div class="progress-box" role="alertdialog" aria-live="assertive">
+            <b>Placing Order…</b>
+            <div class="muted small" id="progress-step">Creating order</div>
+            <div class="progress-track"><div class="progress-bar" id="progress-bar"></div></div>
+        </div>
+    </div>
+
+    <form id="af" class="hidden">@Html.AntiForgeryToken()</form>
+    <script type="application/json" id="menu-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Menu, json))</script>
+    <script type="application/json" id="order-context">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new
+    {
+        d = Model.D,
+        location = Model.PlainLocation,
+        roomId = Model.Location.RoomId,
+        seatRequired = Model.Location.SeatRequired,
+        maxQty = Model.MaxQuantityPerLine,
+        maxLines = Model.MaxLines,
+        submitUrl = "/api/public/orders",
+    }, json))</script>
+    @section Scripts { <script src="~/js/order.js" asp-append-version="true"></script> }
+}

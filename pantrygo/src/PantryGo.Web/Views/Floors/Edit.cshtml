@@ -1,0 +1,11 @@
+@model Floor
+@{ var isNew = Model.Id == 0; ViewData["Title"] = (isNew ? "New " : "Edit ") + "Floor"; }
+<div class="page-head"><h1>@(isNew ? "New Floor" : "Edit Floor")</h1></div>
+<form method="post" asp-antiforgery="true" class="card form" action="@(isNew ? "/Admin/Floors/Create" : "/Admin/Floors/Edit/" + Model.Id)">
+    <div asp-validation-summary="ModelOnly" class="validation-summary-errors"></div>
+    <div class="field"><label asp-for="Name">Floor</label><input asp-for="Name" type="text" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="BuildingId">Building</label><select asp-for="BuildingId" asp-items="(Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewBag.Buildings"><option value="">— Select —</option></select><span asp-validation-for="BuildingId" class="field-validation-error"></span></div>
+    <label class="check"><input asp-for="IsActive" /> Active</label>
+    <div class="actions"><button class="btn" type="submit">Save</button><a class="btn btn-secondary" href="/Admin/Floors">Cancel</a></div>
+    @if (!isNew) { <partial name="_Audit" model="Model" /> }
+</form>

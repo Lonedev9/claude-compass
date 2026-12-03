@@ -1,0 +1,16 @@
+@model (string? Q, string Active, string Placeholder)
+<form method="get" class="filters" role="search">
+    <div class="field">
+        <label class="sr-only" for="q">Search</label>
+        <input id="q" name="q" type="search" value="@Model.Q" placeholder="@Model.Placeholder" class="input" />
+    </div>
+    <div class="field">
+        <label class="sr-only" for="active">Status</label>
+        <select id="active" name="active">
+            <option value="active" selected="@(Model.Active == "active")">Active</option>
+            <option value="inactive" selected="@(Model.Active == "inactive")">Inactive</option>
+            <option value="all" selected="@(Model.Active == "all")">All</option>
+        </select>
+    </div>
+    <button class="btn btn-secondary" type="submit">Filter</button>
+</form>

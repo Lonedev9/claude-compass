@@ -1,0 +1,17 @@
+@model PagedList<Building>
+@{ ViewData["Title"] = "Buildings"; }
+<div class="page-head"><h1>Buildings</h1><div class="actions"><a class="btn" href="/Admin/Buildings/Create">+ New Building</a></div></div>
+<partial name="_ActiveFilter" model='(Model.Q, Model.Active, "Search buildings")' />
+<div class="table-wrap">
+<table class="table">
+    <thead><tr><th>Building</th><th>Active</th><th>Created by</th><th>Modified by</th><th></th></tr></thead>
+    <tbody>
+    @if (Model.Items.Count == 0) { <tr><td colspan="5" class="empty">No records.</td></tr> }
+    @foreach (var x in Model.Items)
+    {
+        <tr><td>@x.Name</td><td><partial name="_Active" model="x.IsActive" /></td><td>@x.CreatedBy</td><td>@x.ModifiedBy</td><td class="nowrap"><a href="/Admin/Buildings/Edit/@x.Id">Edit</a></td></tr>
+    }
+    </tbody>
+</table>
+</div>
+<partial name="_Pager" model="(Model.Page, Model.TotalPages, Model.TotalCount)" />

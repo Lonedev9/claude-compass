@@ -1,0 +1,59 @@
+@model DashboardViewModel
+@{
+    Layout = "_BoardLayout";
+    ViewData["Title"] = "Operator Dashboard";
+}
+<div class="board-top">
+    <div>
+        <h1>🍽️ Operator Dashboard</h1>
+        <div class="pantry">@(Model.Pantry?.Name ?? "—")</div>
+    </div>
+    <div class="right">
+        <span class="small" id="current-date">@Time.ToLocal(Time.UtcNow).ToString("ddd, dd MMM yyyy")</span>
+        <div class="row">
+            @if (Model.Pantry is not null)
+            {
+                <span class="live" id="live">Connecting…</span>
+                <button class="btn-board" id="fullscreen-btn" type="button">⛶ Fullscreen</button>
+                <span class="small" id="countdown"></span>
+                <button class="btn-board" id="refresh-btn" type="button">↻ Refresh</button>
+            }
+            <a class="btn-board" href="/">Home</a>
+        </div>
+    </div>
+</div>
+
+@if (Model.Pantry is null)
+{
+    <div class="board-warning card">
+        <h2>⚠️ No Pantry Configured</h2>
+        <p>This dashboard requires a pantry. Choose one below, or use <b>Pantry Config</b> to generate the URL for a tablet.</p>
+        @if (Model.Pantries.Count == 0)
+        {
+            <p class="muted">There are no active pantries yet.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var p in Model.Pantries)
+                {
+                    <li><a href="/Order/operator-dashboard?PantryID=@p.Id&PantryName=@Uri.EscapeDataString(p.Name)">@p.Name</a>
+                        <span class="muted small">@p.Floor?.Name @(p.Side is null ? "" : "· " + p.Side)</span></li>
+                }
+            </ul>
+        }
+    </div>
+}
+else
+{
+    <div class="columns" id="columns" data-pantry="@Model.Pantry.Id" data-refresh="@Model.RefreshSeconds">
+        <section class="column col-new"><div class="column-header">🆕 New <span id="count-1"></span></div><div class="column-body" id="col-1"><div class="empty-col">Loading…</div></div></section>
+        <section class="column col-progress"><div class="column-header">⏳ In Progress <span id="count-2"></span></div><div class="column-body" id="col-2"><div class="empty-col">Loading…</div></div></section>
+        <section class="column col-done"><div class="column-header">✅ Completed <span id="count-3"></span></div><div class="column-body" id="col-3"><div class="empty-col">Loading…</div></div></section>
+    </div>
+    <form id="af" class="hidden">@Html.AntiForgeryToken()</form>
+    @section Scripts {
+        <script src="~/lib/signalr/signalr.min.js" asp-append-version="true"></script>
+        <script src="~/js/dashboard.js" asp-append-version="true"></script>
+    }
+}

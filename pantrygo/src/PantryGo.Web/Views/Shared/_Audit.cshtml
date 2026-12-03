@@ -1,0 +1,6 @@
+@model AuditableEntity
+@if (Model.CreatedAtUtc != default)
+{
+    <p class="meta">Created @Time.ToLocal(Model.CreatedAtUtc).ToString("dd MMM yyyy HH:mm") @(Model.CreatedBy is null ? "" : "by " + Model.CreatedBy)
+    @if (Model.ModifiedAtUtc is { } m) { <text>· Modified @Time.ToLocal(m).ToString("dd MMM yyyy HH:mm") @(Model.ModifiedBy is null ? "" : "by " + Model.ModifiedBy)</text> }</p>
+}

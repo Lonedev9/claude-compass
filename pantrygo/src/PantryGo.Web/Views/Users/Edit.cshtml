@@ -1,0 +1,13 @@
+@model UserEditViewModel
+@{ ViewData["Title"] = "Edit user"; }
+<div class="page-head"><h1>Edit user · @Model.UserName</h1></div>
+<form method="post" asp-antiforgery="true" class="card form" asp-action="Edit">
+    <div asp-validation-summary="ModelOnly" class="validation-summary-errors"></div>
+    <input type="hidden" asp-for="Id" />
+    <div class="field"><label asp-for="Email"></label><input asp-for="Email" /><span asp-validation-for="Email" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="DisplayName"></label><input asp-for="DisplayName" /></div>
+    <div class="field"><label asp-for="Role"></label>
+        <select asp-for="Role"><option value="Staff">Staff (pantry operator)</option><option value="Admin">Administrator</option></select></div>
+    <label class="check"><input asp-for="Disabled" /> Account disabled (cannot sign in)</label>
+    <div class="actions"><button class="btn" type="submit">Save</button><a class="btn btn-secondary" href="/Users">Cancel</a></div>
+</form>

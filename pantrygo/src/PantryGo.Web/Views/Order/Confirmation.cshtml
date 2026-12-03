@@ -1,0 +1,60 @@
+@model ConfirmationViewModel
+@{
+    Layout = "_CustomerLayout";
+    ViewData["Title"] = "Order #" + Model.Order.Id;
+    var o = Model.Order;
+    var cancelled = o.Status == OrderStatus.Cancelled;
+}
+<div class="conf-wrap" id="conf" data-countdown="@Model.CountdownSeconds">
+    @if (Model.Message is not null)
+    {
+        <div class="alert @(cancelled ? "alert-error" : "alert-warn")" role="status">@Model.Message</div>
+    }
+    <div class="conf-header @(cancelled ? "cancelled" : "")">
+        <div class="icon">@(cancelled ? "❌" : "✅")</div>
+        <h1>@(cancelled ? "Order Cancelled" : "Order Placed!")</h1>
+        <div class="num">Order #@o.Id</div>
+        <span class="badge status-@((int)o.Status)">@o.Status.Label()</span>
+    </div>
+
+    <div class="countdown" id="countdown-card">
+        <span>This page closes automatically in</span>
+        <b><span id="countdown-num">@Model.CountdownSeconds</span>s</b>
+    </div>
+
+    <div class="card conf-items">
+        <h2>🛒 Your Order</h2>
+        <p class="muted small">@o.Building · @o.Floor · @o.Room @(o.Seat is null ? "" : "· Seat " + o.Seat)</p>
+        @foreach (var item in o.Items)
+        {
+            <div class="item">
+                <div class="row"><span>@item.Name</span><span>x@(item.Quantity)</span></div>
+                @if (item.Modifiers.Count > 0) { <div class="mods">@string.Join(", ", item.Modifiers.Select(m => m.Name))</div> }
+            </div>
+        }
+    </div>
+
+    <div class="conf-actions">
+        <button type="button" class="btn btn-danger btn-lg" id="cancel-btn" disabled="@(!Model.CanCancel)"
+                title="@(Model.CanCancel ? "" : "Cannot cancel — order is " + o.Status.Label())">Cancel Order</button>
+        <button type="button" class="btn btn-secondary btn-lg" id="close-btn">Close</button>
+    </div>
+</div>
+
+<div id="cancel-overlay" class="overlay center" aria-hidden="true">
+    <div class="dialog" role="alertdialog" aria-labelledby="cancel-title">
+        <h3 id="cancel-title">Cancel Order?</h3>
+        <p>Are you sure you want to cancel this order?<br />This cannot be undone.</p>
+        <form method="post" action="/Order/order-confirmation/@o.PublicToken/cancel" class="actions">
+            @Html.AntiForgeryToken()
+            <button type="button" class="btn btn-secondary" id="keep-btn">Keep Order</button>
+            <button type="submit" class="btn btn-danger">Yes, Cancel</button>
+        </form>
+    </div>
+</div>
+
+<div id="closed" class="cust-message hidden">
+    <div class="icon">✅</div>
+    <p>Your order has been placed. You may close this tab.</p>
+</div>
+@section Scripts { <script src="~/js/confirmation.js" asp-append-version="true"></script> }

@@ -1,0 +1,16 @@
+@model List<QrCard>
+@{ ViewData["Title"] = "QR code sheet"; }
+<div class="page-head"><h1>QR code sheet</h1><div class="actions"><button class="btn" type="button" data-print>🖨 Print</button><a class="btn btn-secondary" href="/Admin/Rooms">Back to rooms</a></div></div>
+<p class="muted small no-print">Each code opens the ordering page for that room (same <code>?d=</code> format as the Power Pages site). Codes are generated on this server; no third-party QR service is used.</p>
+@if (Model.Count == 0) { <p class="muted">No active rooms.</p> }
+<div class="qr-sheet">
+    @foreach (var c in Model)
+    {
+        <div class="qr-card">
+            @Html.Raw(c.Svg)
+            <h3>@c.Title</h3>
+            <div class="muted small">@c.Subtitle</div>
+            <div class="small">@c.Type · Scan to order</div>
+        </div>
+    }
+</div>

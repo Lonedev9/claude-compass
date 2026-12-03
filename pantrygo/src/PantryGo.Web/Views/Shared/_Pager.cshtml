@@ -1,0 +1,14 @@
+@model (int Page, int TotalPages, int TotalCount)
+@{
+    string Link(int p)
+    {
+        var q = Context.Request.Query.Where(kv => kv.Key != "page").ToDictionary(kv => kv.Key, kv => kv.Value.ToString());
+        q["page"] = p.ToString();
+        return Context.Request.Path + Microsoft.AspNetCore.Http.QueryString.Create(q!).ToString();
+    }
+}
+<div class="pager">
+    <span class="muted small">@Model.TotalCount record(s) · page @Model.Page of @Model.TotalPages</span>
+    @if (Model.Page > 1) { <a class="btn btn-sm btn-secondary" href="@Link(Model.Page - 1)">‹ Previous</a> }
+    @if (Model.Page < Model.TotalPages) { <a class="btn btn-sm btn-secondary" href="@Link(Model.Page + 1)">Next ›</a> }
+</div>

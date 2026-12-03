@@ -1,8 +1,43 @@
-﻿@{
-    ViewData["Title"] = "Home Page";
-}
-
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
+@model HomeViewModel
+@{ ViewData["Title"] = "Home"; int C(OrderStatus s) => Model.TodayByStatus.GetValueOrDefault(s); }
+<div class="page-head"><h1>Today · @Time.Today.ToString("ddd dd MMM yyyy")</h1></div>
+<div class="stats">
+    <div class="stat"><span class="muted">New</span><b>@C(OrderStatus.New)</b></div>
+    <div class="stat"><span class="muted">In progress</span><b>@C(OrderStatus.InProgress)</b></div>
+    <div class="stat"><span class="muted">Completed</span><b>@C(OrderStatus.Completed)</b></div>
+    <div class="stat"><span class="muted">Cancelled</span><b>@C(OrderStatus.Cancelled)</b></div>
+</div>
+<div class="grid-2">
+    <div class="card">
+        <h2>Operator dashboards</h2>
+        @if (Model.Pantries.Count == 0)
+        {
+            <p class="muted">No active pantries yet.@if (User.IsInRole(Roles.Admin)) { <text> <a href="/Admin/Pantries/Create">Add a pantry</a>.</text> }</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var p in Model.Pantries)
+                {
+                    <li><a href="/Order/operator-dashboard?PantryID=@p.Id&PantryName=@Uri.EscapeDataString(p.Name)">@p.Name</a>
+                        @if (p.IsDeviceActive) { <span class="badge badge-on">Tablet configured</span> }</li>
+                }
+            </ul>
+        }
+    </div>
+    @if (User.IsInRole(Roles.Admin))
+    {
+        <div class="card">
+            <h2>Top items · last 7 days</h2>
+            @if (Model.TopItems.Count == 0) { <p class="muted">No orders in the last 7 days.</p> }
+            else
+            {
+                <table class="table">
+                    <thead><tr><th>Item</th><th class="right">Ordered</th></tr></thead>
+                    <tbody>@foreach (var r in Model.TopItems) { <tr><td>@r.MenuItem</td><td class="right">@r.TotalQuantity</td></tr> }</tbody>
+                </table>
+            }
+            <p><a href="/Reports/Consumption">Full consumption report →</a></p>
+        </div>
+    }
 </div>

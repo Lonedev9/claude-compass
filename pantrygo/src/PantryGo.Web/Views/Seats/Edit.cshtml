@@ -1,0 +1,12 @@
+@model Seat
+@{ var isNew = Model.Id == 0; ViewData["Title"] = (isNew ? "New " : "Edit ") + "Seat"; }
+<div class="page-head"><h1>@(isNew ? "New Seat" : "Edit Seat")</h1></div>
+<form method="post" asp-antiforgery="true" class="card form" action="@(isNew ? "/Admin/Seats/Create" : "/Admin/Seats/Edit/" + Model.Id)">
+    <div asp-validation-summary="ModelOnly" class="validation-summary-errors"></div>
+    <div class="field"><label asp-for="Name">Seat</label><input asp-for="Name" type="text" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="RoomId">Room</label><select asp-for="RoomId" asp-items="(Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewBag.Rooms"><option value="">— Select —</option></select><span asp-validation-for="RoomId" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="LocationType">Location type</label><select asp-for="LocationType">@foreach (var v in Enum.GetValues<LocationType>()) { <option value="@v">@v.Label()</option> }</select><span asp-validation-for="LocationType" class="field-validation-error"></span></div>
+    <label class="check"><input asp-for="IsActive" /> Active</label>
+    <div class="actions"><button class="btn" type="submit">Save</button><a class="btn btn-secondary" href="/Admin/Seats">Cancel</a></div>
+    @if (!isNew) { <partial name="_Audit" model="Model" /> }
+</form>

@@ -1,0 +1,12 @@
+@model MenuItemModifierGroup
+@{ var isNew = Model.Id == 0; ViewData["Title"] = (isNew ? "New " : "Edit ") + "Menu Item Modifier Group"; }
+<div class="page-head"><h1>@(isNew ? "New Menu Item Modifier Group" : "Edit Menu Item Modifier Group")</h1></div>
+<form method="post" asp-antiforgery="true" class="card form" action="@(isNew ? "/Admin/MenuItemModifierGroups/Create" : "/Admin/MenuItemModifierGroups/Edit/" + Model.Id)">
+    <div asp-validation-summary="ModelOnly" class="validation-summary-errors"></div>
+    <div class="field"><label asp-for="MenuItemId">Menu item</label><select asp-for="MenuItemId" asp-items="(Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewBag.MenuItems"><option value="">— Select —</option></select><span asp-validation-for="MenuItemId" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="ModifierGroupId">Modifier group</label><select asp-for="ModifierGroupId" asp-items="(Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewBag.Groups"><option value="">— Select —</option></select><span asp-validation-for="ModifierGroupId" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="DisplayOrder">Display order</label><select asp-for="DisplayOrder" asp-items="(Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewBag.DisplayOrders"><option value="">—</option></select><span asp-validation-for="DisplayOrder" class="field-validation-error"></span></div>
+    <label class="check"><input asp-for="IsActive" /> Active</label>
+    <div class="actions"><button class="btn" type="submit">Save</button><a class="btn btn-secondary" href="/Admin/MenuItemModifierGroups">Cancel</a></div>
+    @if (!isNew) { <partial name="_Audit" model="Model" /> }
+</form>

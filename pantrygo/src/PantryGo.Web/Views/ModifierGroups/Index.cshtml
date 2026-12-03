@@ -1,0 +1,17 @@
+@model PagedList<ModifierGroup>
+@{ ViewData["Title"] = "Modifier Groups"; }
+<div class="page-head"><h1>Modifier Groups</h1><div class="actions"><a class="btn" href="/Admin/ModifierGroups/Create">+ New Modifier Group</a></div></div>
+<partial name="_ActiveFilter" model='(Model.Q, Model.Active, "Search modifier groups")' />
+<div class="table-wrap">
+<table class="table">
+    <thead><tr><th>Modifier group</th><th>Required</th><th>Selection type</th><th>Modifiers</th><th>Active</th><th>Description</th><th></th></tr></thead>
+    <tbody>
+    @if (Model.Items.Count == 0) { <tr><td colspan="7" class="empty">No records.</td></tr> }
+    @foreach (var x in Model.Items)
+    {
+        <tr><td>@x.Name</td><td><partial name="_Active" model="x.IsRequired" /></td><td>@x.SelectionType.Label()</td><td>@x.Modifiers.Count(m => m.IsActive) active</td><td><partial name="_Active" model="x.IsActive" /></td><td>@x.Description</td><td class="nowrap"><a href="/Admin/Modifiers?groupId=@x.Id&active=all">Modifiers</a> · <a href="/Admin/ModifierGroups/Edit/@x.Id">Edit</a></td></tr>
+    }
+    </tbody>
+</table>
+</div>
+<partial name="_Pager" model="(Model.Page, Model.TotalPages, Model.TotalCount)" />

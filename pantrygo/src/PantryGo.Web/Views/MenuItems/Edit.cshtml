@@ -1,0 +1,27 @@
+@model MenuItem
+@{ var isNew = Model.Id == 0; ViewData["Title"] = (isNew ? "New " : "Edit ") + "Menu Item"; }
+<div class="page-head"><h1>@(isNew ? "New Menu Item" : "Edit Menu Item")</h1></div>
+<form method="post" asp-antiforgery="true" class="card form" enctype="multipart/form-data" action="@(isNew ? "/Admin/MenuItems/Create" : "/Admin/MenuItems/Edit/" + Model.Id)">
+    <div asp-validation-summary="ModelOnly" class="validation-summary-errors"></div>
+    <div class="field"><label asp-for="Name">Menu item</label><input asp-for="Name" type="text" /><span asp-validation-for="Name" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="MenuCategoryId">Menu category</label><select asp-for="MenuCategoryId" asp-items="(Microsoft.AspNetCore.Mvc.Rendering.SelectList)ViewBag.Categories"><option value="">— Select —</option></select><span asp-validation-for="MenuCategoryId" class="field-validation-error"></span></div>
+    <div class="field"><label asp-for="Description">Description (max 100 characters)</label><input asp-for="Description" type="text" /><span asp-validation-for="Description" class="field-validation-error"></span></div>
+    <div class="field"><label for="image">Image</label>
+    @if (ViewBag.HasImage == true) { <p><img class="thumb" src="/menu-images/@Model.Id?v=@DateTime.UtcNow.Ticks" alt="Current image" /></p>
+        <label class="check"><input type="checkbox" name="removeImage" value="true" /> Remove current image</label> }
+    <input id="image" name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp" />
+    <span class="muted small block">JPEG, PNG, GIF or WebP, up to 2 MB. Shown on the customer menu.</span>
+    <span asp-validation-for="Id" class="field-validation-error"></span>@Html.ValidationMessage("image", new { @class = "field-validation-error" })</div>
+    <label class="check"><input asp-for="IsActive" /> Active</label>
+    <div class="actions"><button class="btn" type="submit">Save</button><a class="btn btn-secondary" href="/Admin/MenuItems">Cancel</a></div>
+    @if (!isNew) { <partial name="_Audit" model="Model" /> }
+</form>
+@if (Model.Id != 0)
+{
+    <div class="card">
+        <h2>Modifier groups for this item</h2>
+        @if (Model.ModifierGroups.Count == 0) { <p class="muted">None — the item is added without options.</p> }
+        else { <ul>@foreach (var l in Model.ModifierGroups.OrderBy(l => l.DisplayOrder ?? 99)) { <li>@l.ModifierGroup?.Name <span class="muted small">(@EnumLabels.DisplayOrderLabel(l.DisplayOrder)@(l.IsActive ? "" : ", inactive"))</span> · <a href="/Admin/MenuItemModifierGroups/Edit/@l.Id">Edit</a></li> }</ul> }
+        <a class="btn btn-sm btn-secondary" href="/Admin/MenuItemModifierGroups/Create?menuItemId=@Model.Id">+ Link a modifier group</a>
+    </div>
+}
