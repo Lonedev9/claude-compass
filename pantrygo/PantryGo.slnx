@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PantryGo.Web/PantryGo.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PantryGo.Tests/PantryGo.Tests.csproj" />
+  </Folder>
+</Solution>
