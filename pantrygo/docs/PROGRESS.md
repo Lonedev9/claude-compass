@@ -29,6 +29,11 @@ Each entry is a checkpoint, and each has a matching git commit on branch `claude
       images folder, dry run, automatic backup, one transaction, accounts and orders untouched. Docs in `docs/DATA-IMPORT.md`.
 - [x] Tests: 125 passing (17 new import tests with synthetic data). Browser flow re-run: ordering, sweetener rule, push to dashboard, status change, zero CSP errors.
 
+- [x] Branded QR images: per-room/seat link page with Copy link, upload/replace/revert, ZXing.Net verification, used in thumbnails, sheets and downloads. Migration `BrandedQrImages` (new table only).
+- [x] Excel import/export for rooms and seats: export, template, preview, transactional apply, stale-preview guard, no deletions.
+- [x] Backup ZIP download, validated restore with confirmation, maintenance gate, pre-restore backup, automatic rollback, offline `restore` CLI. web.config upload limit for that endpoint only.
+- [x] Tests: 148 passing (23 new). Browser run of all three features, openpyxl/LibreOffice workbooks, CLI restore. No vulnerable packages.
+
 ## Next (requires decisions or access; see FINAL-REPORT §5)
 - [ ] Receive the Dataverse data export (see DATA-IMPORT.md), dry-run it, then import (decide on order history).
 - [ ] Decide the backup destination and whether a proxy sits in front of IIS.

@@ -1,0 +1,37 @@
+@model PantryGo.Web.Controllers.Admin.RestoreConfirmViewModel
+@using PantryGo.Web.Services
+@{
+    ViewData["Title"] = "Confirm restore";
+    var i = Model.Inspection;
+}
+<div class="page-head"><h1 class="list-title">Confirm restore</h1></div>
+@if (Model.Problem is not null) { <div class="alert alert-error" role="alert">@Model.Problem</div> }
+<div class="alert alert-warn"><b>The whole current database will be replaced</b> by the backup below: every user account and password, location, menu item, image, order and setting.
+    Changes made since the backup was taken are lost (a copy of the current database is saved on the server first, so this can be undone).</div>
+
+<div class="card">
+    <h2>Backup</h2>
+    <p>Source: <b>@i.Source</b>@if (i.Manifest is { } m) {<text> · created <b>@m.CreatedUtc.ToString("yyyy-MM-dd HH:mm") UTC</b>@(m.CreatedBy is null ? "" : " by " + m.CreatedBy)@(m.AppVersion is null ? "" : " · PantryGo " + m.AppVersion)</text>}
+        · @((i.DatabaseBytes / 1024.0 / 1024).ToString("0.0")) MB · integrity ✔ · checksum ✔</p>
+    @foreach (var n in i.Notes) { <p class="alert alert-info">@n</p> }
+    <div class="table-wrap"><table class="table" id="restore-compare">
+        <thead><tr><th>Data</th><th>Now</th><th>After restore</th></tr></thead>
+        <tbody>
+        @foreach (var (t, label) in BackupService.CountedTables)
+        {
+            var now = i.CurrentCounts.GetValueOrDefault(t); var after = i.BackupCounts.GetValueOrDefault(t);
+            <tr><td>@label</td><td>@now</td><td>@if (after != now) { <b>@after</b> } else { @after }</td></tr>
+        }
+        </tbody>
+    </table></div>
+</div>
+
+<form method="post" asp-antiforgery="true" action="/Admin/Backup/Restore" class="card form mt">
+    <input type="hidden" name="token" value="@i.Token" />
+    <p class="muted small">While the restore runs (usually a few seconds) other users see a "being restored" message. Users who do not exist in the backup are signed out.
+        If anything fails, the current database is put back automatically.</p>
+    <label class="check"><input type="checkbox" name="understand" value="true" /> I understand that all current data will be replaced by this backup.</label>
+    <div class="field"><label for="confirmText">Type <b>RESTORE</b> to confirm</label><input id="confirmText" name="confirmText" autocomplete="off" required /></div>
+    <div class="actions"><button class="btn btn-danger" type="submit">Restore this backup</button>
+        <button class="btn btn-secondary" type="submit" formaction="/Admin/Backup/Cancel" formnovalidate>Cancel</button></div>
+</form>

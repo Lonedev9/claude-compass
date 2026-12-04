@@ -1,8 +1,8 @@
 # PantryGo ASP.NET Core replacement: final report
 
-Date: 2026-12-03, updated 2026-12-04 (look and feel, Dataverse import). Branch `claude/bold-ride-43vnzk`.
+Date: 2026-12-03, updated 2026-12-04 (look and feel, Dataverse import; Excel import/export, backup and restore, branded QR images). Branch `claude/bold-ride-43vnzk`.
 
-**Summary.** The replacement is implemented, builds without warnings, passes 125 automated tests, and
+**Summary.** The replacement is implemented, builds without warnings, passes 148 automated tests, and
 was exercised end to end in a real browser. It has **not** been deployed to Windows Server/IIS, not loaded
 with real data, and not reviewed by users. It is ready for a **staging trial**, not for production cut-over.
 The existing Power Pages application was not touched.
@@ -45,6 +45,22 @@ Each line was checked by automated tests (T), the HTTP smoke run (S) or the head
 - **Nothing was imported from the ZIP, because it contains no rows or images**, only table definitions and site files.
   See [DATA-IMPORT.md](DATA-IMPORT.md) for the exact export to send.
 
+**Excel, branded QR images, backup and restore (2026-12-04)**
+- **Excel import/export** for Room-Location and Seat-Location, admin-only: export with IDs, a blank template with an Instructions sheet and a Lists sheet of valid IDs, and drop-downs for type and Yes/No.
+  Upload → preview (new / changed with old → new / unchanged, warnings, errors by Excel row) → apply in one transaction.
+  The apply is refused if the data changed since the preview. Rows absent from the file are never deleted, and an unchanged export → import creates no duplicates.
+  Files saved by openpyxl and LibreOffice (shared strings) were imported in the browser run. (T, B)
+- **Branded QR images** per room and per seat: the ordering link with **Copy link** (checked in the browser via the clipboard), upload/replace/revert,
+  type/size/dimension checks, and QR decoding (ZXing.Net) compared with the link. An unverified image is saved only after explicit acknowledgement and stays flagged.
+  The image is used in list thumbnails, QR sheets, downloads and `/Qr/{id}`. The link is never changed by an upload, and *Link changed since upload* is flagged later. (T, B)
+- **Backup and restore**, admin-only:
+  - The ZIP holds a database copy made with the online backup API plus a manifest with SHA-256, migrations and counts.
+  - A restore validates the upload first: size, entries and paths, checksum, integrity, tables, migration compatibility, foreign keys and page size.
+  - It shows the counts now versus after, requires a checkbox plus typing RESTORE, and runs behind a maintenance gate (503 for other requests, drains running ones).
+  - It takes a pre-restore backup, restores through the backup API, migrates older backups, and rolls back automatically on failure.
+  - An offline `restore` CLI covers the guided procedure.
+  - Data Protection keys are **not** included; the session effects are documented. (T, B, CLI)
+
 **Security and operations**
 - Local accounts only; **no registration page and no default account**. The first admin is created on the server with `create-admin`, which prompts for the password without echoing it and refuses if an admin already exists. (T)
 - Password policy (12+ characters, upper/lower/digit), lockout after 5 failures for 15 minutes, login rate limit, sessions invalidated on role change or disable. (T)
@@ -64,9 +80,13 @@ Each line was checked by automated tests (T), the HTTP smoke run (S) or the head
 | `ReportServiceTests` | 1 | Sums, cancelled exclusion, zero rows, sorting, date range |
 | `WebTests` | 45 | Full app pipeline: anonymous order → confirmation → cancel, antiforgery on API and forms, anonymous → login/401 on every staff area and the hub, no registration, Staff allowed/denied matrix, Admin pages, status API, audit fields, image upload validation, local QR, CSV injection, lockout, forced password change, weak password, tablet account without email and unique emails, disabled user, last-admin protection |
 | `ImportTests` | 16 | Synthetic CMT and Excel-style CSV exports: ID preservation, GUID/ID/name lookups, option labels and values, note and folder images, missing-ID items, idempotency and updates, rollback on any error, dry run, updating demo rows in place, file-name recognition, auto-number parsing |
+| `BrandedQrInspectTests` | 2 | Exact match, same room on another host, other link, other room, unreadable image, SVG/GIF rejected, too small, oversize, truncated PNG |
+| `LocationExcelTests` | 5 | Export → import unchanged (rooms and seats), update by ID + add + no deletion, every error type blocks the whole import, stale-preview refusal, non-xlsx and wrong-sheet files, template contents |
+| `FeatureWebTests` | 9 | Admin-only on Excel, QR and backup endpoints (anonymous and Staff), antiforgery on the three uploads, Excel preview writes nothing then apply over HTTP, single-use staging, branded QR upload/acknowledge/verify/use in sheet/revert, seat image separate from room |
+| `BackupRestoreTests` | 7 | ZIP contents and checksum, restore over HTTP with confirmation, pre-restore copy and undo, 12 damaged/unsafe backups rejected (not a ZIP, truncated, `../` entry, extra entry, missing manifest, checksum, not SQLite, corrupt pages, newer migration, missing table, broken FKs, wrong manifest), size limit, injected failure → rollback and recovery, 503 during restore, older backup upgraded |
 | `CliTests` | 4 | Real executable: `create-admin` policy, single-admin guard, `--additional`, hashed storage, `seed-demo` confirmation, `backup` integrity, `help`, `import-dataverse` dry run, backup first, accounts untouched |
 
-Command: `dotnet test` gives **125 passed, 0 failed** (about 25 s). Unit and service tests use real SQLite built from the
+Command: `dotnet test` gives **148 passed, 0 failed** (about 20 s). Unit and service tests use real SQLite built from the
 migrations, not an in-memory fake.
 
 The manual and scripted runs (scripts were kept outside the repository) were:
@@ -74,6 +94,15 @@ The manual and scripted runs (scripts were kept outside the repository) were:
 - A headless-Chromium run: phone-sized customer ordering through the UI with the sweetener lock, push to a desktop dashboard, a status change through the UI, the confirmation state after the change, admin pages, and zero console/CSP errors.
 - Screenshots reviewed for the customer menu, item sheet, confirmation, dashboard, home and admin form, and on 2026-12-04
   compared with the exported Power Pages templates rendered locally (Order Now, item popup, confirmation, dashboard, Pantry Config, list page, phone menu).
+
+On 2026-12-04 a headless-Chromium run of the new features against a scratch database covered:
+- copy link;
+- branded upload → Verified badge → QR sheet → revert;
+- Excel export and template download, unchanged preview, and an error preview and apply of files saved by openpyxl and LibreOffice;
+- backup download → upload → confirm → restore → site working, and a damaged ZIP rejected;
+- zero console errors.
+
+The CLI `backup --out x.zip` and `restore` (validate-only, `--yes`, damaged file) were also run.
 
 **Not tested:** Windows Server/IIS hosting (the `win-x64` publish output was produced and inspected only); browsers other
 than Chromium, including real iOS Safari and Android devices; screen readers and a formal accessibility audit; load or
@@ -105,7 +134,13 @@ These follow the approved scope or fix defects found in the source. All are desc
 5. **Single-server design:** one IIS worker process, because SQLite, in-memory SignalR groups and rate limits run in one process. This is fine for a building-scale pantry service. Scaling out needs SQL Server and a SignalR backplane.
 6. **No email or notifications.** Password resets are done by an administrator. No inventory or stock (out of scope and absent from the source).
 7. **Order data retention:** orders are kept indefinitely. Decide on a retention period if required.
-8. **Security of the current production site (observation only, nothing changed):** per the export, anonymous users can read and modify all PantryGo tables through the Power Pages Web API, CORS is `*`, and Web API antiforgery is disabled. This should be reviewed independently of this project.
+8. **New features: limits.**
+   - **Backups:** the online restore relies on the single worker process.
+   - **Branded QR images:** verification needs the QR code to be machine-readable. Heavily stylised designs may read as *Not verified*, and such images need a phone test.
+   - **Excel:** formulas are read as their cached values (Excel saves them), and only `.xlsx` is accepted (not `.xls`/`.csv`).
+   - **Backup ZIP:** it holds password hashes and is not encrypted, so store it securely.
+   - **Pre-restore copies:** they accumulate in `backups\` until removed by the retention job.
+9. **Security of the current production site (observation only, nothing changed):** per the export, anonymous users can read and modify all PantryGo tables through the Power Pages Web API, CORS is `*`, and Web API antiforgery is disabled. This should be reviewed independently of this project.
 
 ## 5. Information needed before deployment
 

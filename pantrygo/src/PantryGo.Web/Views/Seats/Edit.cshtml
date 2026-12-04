@@ -10,3 +10,11 @@
     <div class="actions"><button class="btn" type="submit">Save</button><a class="btn btn-secondary" href="/Admin/Seats">Cancel</a></div>
     @if (!isNew) { <partial name="_Audit" model="Model" /> }
 </form>
+@if (Model.Id != 0)
+{
+    <div class="card">
+        <h2>QR code</h2>
+        <p><img src="/Admin/Seats/Qr/@Model.Id" alt="QR code" width="200" height="200" class="qr-preview" /></p>
+        <div class="actions"><a class="btn btn-secondary" href="/Admin/Seats/Qr/@Model.Id" download>⬇ Download</a><a class="btn btn-secondary" href="/Admin/Seats/QrSheet?ids=@Model.Id">🖨 Print</a><a class="btn" href="/Admin/Seats/QrCode/@Model.Id">QR &amp; link · branded image</a></div>
+    </div>
+}

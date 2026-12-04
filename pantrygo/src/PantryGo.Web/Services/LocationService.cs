@@ -27,6 +27,9 @@ public class PantryGoOptions
     public int MaxLinesPerOrder { get; set; } = 30;
     public int MaxQuantityPerLine { get; set; } = 20;
     public int MaxImageBytes { get; set; } = 2 * 1024 * 1024;
+
+    /// <summary>Largest backup ZIP an administrator can upload for a restore (also raise maxAllowedContentLength in web.config).</summary>
+    public int MaxBackupUploadMegabytes { get; set; } = 256;
 }
 
 /// <summary>Authoritative location for an order, resolved on the server from the scanned RoomID.</summary>

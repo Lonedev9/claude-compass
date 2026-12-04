@@ -1,0 +1,96 @@
+@model PantryGo.Web.Controllers.Admin.LocationQrViewModel
+@using PantryGo.Web.Services
+@{
+    var l = Model.Location;
+    ViewData["Title"] = "QR code & link · " + l.Title;
+    var img = l.Image;
+}
+<div class="page-head">
+    <h1 class="list-title">QR code &amp; ordering link</h1>
+    <div class="actions"><a class="btn btn-secondary" href="@l.BasePath">Back to list</a><a class="btn btn-secondary" href="@l.BasePath/Edit/@l.Id">Edit @l.KindLabel</a></div>
+</div>
+<p><b>@l.Title</b> <span class="muted">· @l.Subtitle · @l.TypeLabel</span></p>
+
+<div class="grid-2">
+    <div class="card">
+        <h2>Ordering link</h2>
+        <p class="muted small">This is the link the QR code must open. Give it to Marketing to create the branded QR image.
+            @if (l.IsSeat) { <text>Seat codes open the ordering page of the seat's room (<b>@l.Subtitle.Split(" · ")[0]</b>); the customer types the seat number.</text> }</p>
+        <textarea id="order-url" class="input mono qr-link" readonly rows="4">@l.OrderUrl</textarea>
+        <div class="actions mt-s">
+            <button type="button" class="btn" data-copy="#order-url">📋 Copy link</button>
+            <a class="btn btn-secondary" href="@l.OrderUrl" target="_blank" rel="noopener">Open order page</a>
+        </div>
+        @if (!l.UsesConfiguredHost)
+        {
+            <div class="alert alert-warn mt">The site's public address (<code>PantryGo:PublicBaseUrl</code>) is not configured, so this link uses the address you opened this page with.
+                Set it to the production address before giving links to Marketing.</div>
+        }
+        <p class="muted small mt">The link contains the room ID plus the building, floor, room and pantry names, in the same <code>?d=</code> format as the Power Pages site.
+            Only the room ID is used when an order is placed, so an older printed code for this room keeps working after a rename.
+            Changing the site's host name, or renaming the room, floor, building or pantry, changes this link. A branded image made earlier then no longer matches it
+            and should be recreated.</p>
+    </div>
+
+    <div class="card">
+        <h2>QR code in use</h2>
+        @if (img is null)
+        {
+            <p class="badge">System-generated</p>
+            <p><img class="qr-preview" src="@l.BasePath/Qr/@l.Id?generated=true" alt="Generated QR code for @l.Title" /></p>
+            <div class="actions"><a class="btn btn-secondary" href="@l.BasePath/Qr/@l.Id" download>⬇ Download PNG</a></div>
+        }
+        else
+        {
+            <p>
+                <span class="badge badge-on">Branded image</span>
+                @if (l.ImageMatchesCurrentLink) { <span class="badge status-3">✔ Verified</span> }
+                else if (l.LinkChangedSinceUpload) { <span class="badge status-4">⚠ Link changed since upload</span> }
+                else { <span class="badge status-1">⚠ Not verified</span> }
+            </p>
+            <p><img class="qr-preview" src="@l.BasePath/QrImage/@l.Id?v=@img.UploadedAtUtc.Ticks" alt="Branded QR code for @l.Title" /></p>
+            @if (!l.ImageMatchesCurrentLink)
+            {
+                <div class="alert alert-warn">
+                    @if (l.LinkChangedSinceUpload && img.DecodedText == img.LinkAtUpload)
+                    {
+                        <text>This image was verified against the link at upload time, but the location's link has changed since then (host or names). It still opens this room's ordering page if the host is unchanged. Ask Marketing for a new image with the link above.</text>
+                    }
+                    else
+                    {
+                        @BrandedQrService.Explain(img.Verification, img.DecodedText)
+                    }
+                </div>
+            }
+            <p class="muted small">Uploaded @img.UploadedAtUtc.ToString("yyyy-MM-dd HH:mm") UTC by @(img.UploadedBy ?? "—")@(img.OriginalFileName is null ? "" : " · " + img.OriginalFileName) · @img.Width×@img.Height</p>
+            <div class="actions">
+                <a class="btn btn-secondary" href="@l.BasePath/QrImage/@l.Id?download=true">⬇ Download image</a>
+                <a class="btn btn-secondary" href="@l.BasePath/Qr/@l.Id?generated=true" download>⬇ Generated PNG</a>
+                <form method="post" asp-antiforgery="true" action="@l.BasePath/QrCode/@l.Id/Revert" data-confirm="Remove the branded image and use the system-generated QR code again?">
+                    <button class="btn btn-danger" type="submit">Revert to generated QR</button>
+                </form>
+            </div>
+        }
+        <div class="actions mt-s"><a class="btn btn-secondary" href="@l.BasePath/QrSheet?ids=@l.Id">🖨 Print</a></div>
+    </div>
+</div>
+
+@if (Model.PendingCheck is { } pc)
+{
+    <div class="alert alert-error" role="alert">
+        <b>Not saved yet.</b> @BrandedQrService.Explain(pc.Verification, pc.DecodedText)
+        @if (pc.DecodedText is not null) { <div class="mono small mt-s">Decoded: @pc.DecodedText</div> }
+        <div class="mt-s">If you are sure this image is correct, choose the file again, tick <b>Save even though it is not verified</b> and upload.</div>
+    </div>
+}
+
+<div class="card form">
+    <h2>@(img is null ? "Upload branded QR image" : "Replace branded QR image")</h2>
+    <p class="muted small">PNG or JPEG, at most @(BrandedQrService.MaxDimension)×@(BrandedQrService.MaxDimension) pixels and the size limit for images. The QR code in it is decoded and compared with the ordering link above.
+        Uploading does not change the ordering link.</p>
+    <form method="post" asp-antiforgery="true" enctype="multipart/form-data" action="@l.BasePath/QrCode/@l.Id/Upload">
+        <div class="field"><label for="image">Image file</label><input id="image" name="image" type="file" accept="image/png,image/jpeg" required /></div>
+        <label class="check"><input type="checkbox" name="acknowledge" value="true" /> Save even though it is not verified (I have tested the image with a phone)</label>
+        <div class="actions"><button class="btn" type="submit">⬆ Upload</button></div>
+    </form>
+</div>

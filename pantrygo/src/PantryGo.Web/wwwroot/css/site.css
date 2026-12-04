@@ -468,3 +468,11 @@ table.table { width: 100%; border-collapse: collapse; font-size: 16px; font-fami
 .pantry-row:last-child { border-bottom: 0; }
 .pantry-row-actions { display: flex; gap: 6px; align-items: center; }
 .pantry-row-actions form { margin: 0; }
+
+/* ---------- QR code & link page, branded QR images ---------- */
+.qr-link { resize: vertical; font-size: 13px; }
+.qr-preview { width: 220px; height: 220px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 8px; display: block; }
+.qr-branded { width: 100%; max-width: 220px; height: auto; display: block; margin: 0 auto; }
+.card .actions form { margin: 0; }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+ul.plain li + li { margin-top: 2px; }

@@ -1,0 +1,31 @@
+@model PantryGo.Web.Controllers.Admin.ExcelImportViewModel
+@{ ViewData["Title"] = $"Excel import · {Model.Title}"; }
+<div class="page-head">
+    <h1 class="list-title">@Model.Title · Excel import / export</h1>
+    <div class="actions"><a class="btn btn-secondary" href="@Model.BasePath">Back to list</a></div>
+</div>
+@if (Model.Problem is not null) { <div class="alert alert-error" role="alert">@Model.Problem</div> }
+<div class="grid-2">
+    <div class="card">
+        <h2>1 · Download</h2>
+        <p class="muted small">Download the current records, edit them in Excel and upload the file again. The workbook includes an <b>Instructions</b> sheet and a <b>Lists</b> sheet with the valid IDs.</p>
+        <div class="actions">
+            <a class="btn" href="@Model.BasePath/Excel/Export">⬇ Export current records (.xlsx)</a>
+            <a class="btn btn-secondary" href="@Model.BasePath/Excel/Template">⬇ Blank template</a>
+        </div>
+        <ul class="muted small mt">
+            <li>Keep the ID column: rows with an ID update that record, rows without an ID are added.</li>
+            <li>Rows removed from the file are <b>not</b> deleted. Set <b>Active</b> to <b>No</b> to retire a location.</li>
+            <li>Grey columns are for information only and are ignored on import.</li>
+        </ul>
+    </div>
+    <div class="card form">
+        <h2>2 · Upload and preview</h2>
+        <p class="muted small">You will see every new and changed row, and any errors, before anything is saved. The import is all-or-nothing.</p>
+        <form method="post" asp-antiforgery="true" enctype="multipart/form-data" action="@Model.BasePath/Excel/Import">
+            <div class="field"><label for="file">Workbook (.xlsx, up to 5 MB)</label>
+                <input id="file" name="file" type="file" required accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></div>
+            <div class="actions"><button class="btn" type="submit">Preview import</button></div>
+        </form>
+    </div>
+</div>

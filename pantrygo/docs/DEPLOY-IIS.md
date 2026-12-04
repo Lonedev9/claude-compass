@@ -62,7 +62,7 @@ icacls D:\PantryGoData    /grant "IIS AppPool\PantryGo:(OI)(CI)M"
 ```
 
 > **One worker process only.** Keep `maxProcesses = 1`, with no web garden and no multiple servers behind a load
-> balancer. SignalR groups, rate limits and SQLite writes are all handled within one process. Scaling out
+> balancer. SignalR groups, rate limits, SQLite writes and the restore maintenance mode are all handled within one process. Scaling out
 > would need a different database and a SignalR backplane.
 
 Add an HTTP (port 80) binding only if you want the app to redirect HTTP to HTTPS. The app does this itself, and sends HSTS.
@@ -122,4 +122,16 @@ Browse to `https://pantry.msheireb.com/Account/Login` and sign in. See [OPERATIO
 | "unable to open database file" | App pool lacks Modify on the data folder, or `DataDirectory` is wrong. |
 | Users signed out after every recycle | `loadUserProfile` is false, or the `keys\` folder is not writable. |
 | Dashboard shows "Polling" | WebSocket Protocol feature is missing, or a proxy blocks WebSockets. The 30-second polling still works. |
-| QR codes point to the wrong host | Set `PantryGo:PublicBaseUrl`, then reprint. |
+| QR codes point to the wrong host | Set `PantryGo:PublicBaseUrl`, then reprint. Branded QR images made from the old links show *Link changed since upload* and need new versions. |
+| Backup upload fails with HTTP 404.13 | The ZIP is larger than `maxAllowedContentLength` for `Admin/Backup/Upload` in `web.config` (260 MB as shipped). Raise it together with `PantryGo:MaxBackupUploadMegabytes`, or use the offline `restore` command. |
+| Every page shows "being restored" (503) | A restore is running, which usually takes seconds. If it persists, a restore failed and could not roll back: follow the offline procedure in OPERATIONS.md §5, then restart the app pool. |
+
+## 9. Upgrading an existing installation to this version
+
+This version adds the `BrandedQrImages` database migration, which creates one new table, `LocationQrImages`. Existing tables, data and accounts are not changed.
+
+1. Take a backup: `PantryGo.Web.exe backup`.
+2. Publish over the site folder, including the new `web.config`, which raises the upload limit for `Admin/Backup/Upload` only. If you maintain your own `web.config`, copy the second `<location path="Admin/Backup/Upload">` block from the shipped file.
+3. Recycle the app pool. The migration runs at startup; if `PantryGo:AutoMigrate` is `false`, run `PantryGo.Web.exe migrate` first.
+4. Make sure the app-pool identity can create the `staging` folder in the data directory. Modify rights on the data folder, as in §4, already allow this.
+

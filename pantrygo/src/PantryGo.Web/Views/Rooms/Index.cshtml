@@ -1,6 +1,6 @@
 @model PagedList<Room>
 @{ ViewData["Title"] = "Rooms / Locations"; }
-<div class="page-head"><h1 class="list-title">Room-Location List</h1><div class="actions"><a class="btn btn-secondary" href="/Admin/Rooms/QrSheet">🖨 QR sheet (all active)</a><a class="btn" href="/Admin/Rooms/Create">+ New Room / Location</a></div></div>
+<div class="page-head"><h1 class="list-title">Room-Location List</h1><div class="actions"><a class="btn btn-secondary" href="/Admin/Rooms/Excel/Import">📊 Excel import / export</a><a class="btn btn-secondary" href="/Admin/Rooms/QrSheet">🖨 QR sheet (all active)</a><a class="btn" href="/Admin/Rooms/Create">+ New Room / Location</a></div></div>
 <partial name="_ActiveFilter" model='(Model.Q, Model.Active, "Search rooms or pantries")' />
 <div class="table-wrap">
 <table class="table">
@@ -9,7 +9,7 @@
     @if (Model.Items.Count == 0) { <tr><td colspan="9" class="empty">No records.</td></tr> }
     @foreach (var x in Model.Items)
     {
-        <tr><td>@x.Id</td><td>@x.Name</td><td>@x.Floor?.Building?.Name / @x.Floor?.Name</td><td>@x.Pantry?.Name</td><td>@x.LocationType.Label()</td><td><partial name="_Active" model="x.SeatNumberAllocated" /></td><td><partial name="_Active" model="x.IsActive" /></td><td><a href="/Admin/Rooms/Qr/@x.Id" target="_blank" rel="noopener"><img class="thumb" src="/Admin/Rooms/Qr/@x.Id" alt="QR code for @x.Name" loading="lazy" /></a></td><td class="nowrap"><a href="/Admin/Rooms/QrSheet?ids=@x.Id">Print QR</a> · <a href="/Admin/Rooms/Edit/@x.Id">Edit</a></td></tr>
+        <tr><td>@x.Id</td><td>@x.Name</td><td>@x.Floor?.Building?.Name / @x.Floor?.Name</td><td>@x.Pantry?.Name</td><td>@x.LocationType.Label()</td><td><partial name="_Active" model="x.SeatNumberAllocated" /></td><td><partial name="_Active" model="x.IsActive" /></td><td><a href="/Admin/Rooms/QrCode/@x.Id"><img class="thumb" src="/Admin/Rooms/Qr/@x.Id" alt="QR code for @x.Name" loading="lazy" /></a></td><td class="nowrap"><a href="/Admin/Rooms/QrCode/@x.Id">QR &amp; link</a> · <a href="/Admin/Rooms/QrSheet?ids=@x.Id">Print QR</a> · <a href="/Admin/Rooms/Edit/@x.Id">Edit</a></td></tr>
     }
     </tbody>
 </table>

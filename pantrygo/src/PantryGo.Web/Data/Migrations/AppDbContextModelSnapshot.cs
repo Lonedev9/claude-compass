@@ -291,6 +291,72 @@ namespace PantryGo.Web.Data.Migrations
                     b.ToTable("Floors");
                 });
 
+            modelBuilder.Entity("PantryGo.Web.Domain.LocationQrImage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<string>("DecodedText")
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Height")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LinkAtUpload")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OriginalFileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("RoomId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SeatId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("UploadedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UploadedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Verification")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Width")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RoomId")
+                        .IsUnique()
+                        .HasFilter("RoomId IS NOT NULL");
+
+                    b.HasIndex("SeatId")
+                        .IsUnique()
+                        .HasFilter("SeatId IS NOT NULL");
+
+                    b.ToTable("LocationQrImages", t =>
+                        {
+                            t.HasCheckConstraint("CK_LocationQrImage_OneLocation", "(RoomId IS NOT NULL AND SeatId IS NULL) OR (RoomId IS NULL AND SeatId IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("PantryGo.Web.Domain.MenuCategory", b =>
                 {
                     b.Property<int>("Id")
@@ -853,6 +919,23 @@ namespace PantryGo.Web.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Building");
+                });
+
+            modelBuilder.Entity("PantryGo.Web.Domain.LocationQrImage", b =>
+                {
+                    b.HasOne("PantryGo.Web.Domain.Room", "Room")
+                        .WithMany()
+                        .HasForeignKey("RoomId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("PantryGo.Web.Domain.Seat", "Seat")
+                        .WithMany()
+                        .HasForeignKey("SeatId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Room");
+
+                    b.Navigation("Seat");
                 });
 
             modelBuilder.Entity("PantryGo.Web.Domain.MenuItem", b =>

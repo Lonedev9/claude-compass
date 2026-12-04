@@ -228,26 +228,47 @@ public static class XlsxReader
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static readonly XNamespace PR = "http://schemas.openxmlformats.org/package/2006/relationships";
 
+    /// <summary>Largest uncompressed part read from a workbook (guards against zip bombs).</summary>
+    public const long MaxPartBytes = 64L * 1024 * 1024;
+
     public static List<List<string>> Read(string file)
     {
-        using var zip = ZipFile.OpenRead(file);
-        XDocument Load(string name) { using var s = zip.GetEntry(name)!.Open(); return XDocument.Load(s); }
+        using var fs = File.OpenRead(file);
+        return Read(fs, null, Path.GetFileName(file));
+    }
+
+    /// <summary>Reads the named worksheet (case-insensitive), or the first visible one when <paramref name="sheetName"/> is null or absent.</summary>
+    public static List<List<string>> Read(Stream stream, string? sheetName, string displayName = "workbook")
+    {
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+        XDocument Load(string name)
+        {
+            var entry = zip.GetEntry(name) ?? throw new InvalidDataException($"{displayName}: part {name} is missing; this is not a valid .xlsx file.");
+            if (entry.Length > MaxPartBytes) throw new InvalidDataException($"{displayName}: the workbook is too large.");
+            using var s = entry.Open();
+            return XDocument.Load(s); // DTDs are prohibited by default, so no external entities are resolved.
+        }
         var shared = zip.GetEntry("xl/sharedStrings.xml") is null ? [] :
             Load("xl/sharedStrings.xml").Root!.Elements(M + "si").Select(si => string.Concat(si.Descendants(M + "t").Select(t => t.Value))).ToList();
         var wb = Load("xl/workbook.xml");
         var rels = Load("xl/_rels/workbook.xml.rels").Root!.Elements(PR + "Relationship").ToDictionary(e => (string)e.Attribute("Id")!, e => (string)e.Attribute("Target")!);
+        var sheets = wb.Descendants(M + "sheet").ToList();
         // Dataverse exports put the data on the first sheet and a "hiddenSheet" with metadata after it.
-        var sheet = wb.Descendants(M + "sheet").FirstOrDefault(s => (string?)s.Attribute("state") != "hidden" && (string?)s.Attribute("state") != "veryHidden")
-                    ?? throw new InvalidDataException($"{Path.GetFileName(file)}: no visible worksheet.");
+        var sheet = (sheetName is null ? null : sheets.FirstOrDefault(s => string.Equals((string?)s.Attribute("name"), sheetName, StringComparison.OrdinalIgnoreCase)))
+                    ?? sheets.FirstOrDefault(s => (string?)s.Attribute("state") != "hidden" && (string?)s.Attribute("state") != "veryHidden")
+                    ?? throw new InvalidDataException($"{displayName}: no visible worksheet.");
         var target = rels[(string)sheet.Attribute(R + "id")!].TrimStart('/');
         if (!target.StartsWith("xl/")) target = "xl/" + target;
         var rows = new List<List<string>>();
         foreach (var row in Load(target).Descendants(M + "row"))
         {
+            // Keep row numbers aligned with Excel's even when empty rows are omitted from the file.
+            if (int.TryParse((string?)row.Attribute("r"), out var rn)) while (rows.Count < rn - 1) rows.Add([]);
             var cells = new List<string>();
             foreach (var c in row.Elements(M + "c"))
             {
                 var col = ColumnIndex((string?)c.Attribute("r"), cells.Count);
+                if (col > 200) continue;
                 while (cells.Count < col) cells.Add("");
                 var t = (string?)c.Attribute("t");
                 var v = c.Element(M + "v")?.Value ?? "";

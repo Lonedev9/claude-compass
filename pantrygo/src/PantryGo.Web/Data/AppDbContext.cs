@@ -40,6 +40,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserAc
     public DbSet<ModifierGroup> ModifierGroups => Set<ModifierGroup>();
     public DbSet<Modifier> Modifiers => Set<Modifier>();
     public DbSet<MenuItemModifierGroup> MenuItemModifierGroups => Set<MenuItemModifierGroup>();
+    public DbSet<LocationQrImage> LocationQrImages => Set<LocationQrImage>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<OrderItemModifier> OrderItemModifiers => Set<OrderItemModifier>();
@@ -72,6 +73,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserAc
         b.Entity<MenuItemModifierGroup>().HasOne(x => x.ModifierGroup).WithMany()
             .HasForeignKey(x => x.ModifierGroupId).OnDelete(DeleteBehavior.Restrict);
         b.Entity<MenuItemModifierGroup>().HasIndex(x => new { x.MenuItemId, x.ModifierGroupId }).IsUnique();
+
+        b.Entity<LocationQrImage>().HasOne(x => x.Room).WithMany()
+            .HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<LocationQrImage>().HasOne(x => x.Seat).WithMany()
+            .HasForeignKey(x => x.SeatId).OnDelete(DeleteBehavior.Cascade);
+        b.Entity<LocationQrImage>().HasIndex(x => x.RoomId).IsUnique().HasFilter("RoomId IS NOT NULL");
+        b.Entity<LocationQrImage>().HasIndex(x => x.SeatId).IsUnique().HasFilter("SeatId IS NOT NULL");
+        b.Entity<LocationQrImage>().Property(x => x.Verification).HasConversion<int>();
+        b.Entity<LocationQrImage>().ToTable(t => t.HasCheckConstraint("CK_LocationQrImage_OneLocation",
+            "(RoomId IS NOT NULL AND SeatId IS NULL) OR (RoomId IS NULL AND SeatId IS NOT NULL)"));
 
         b.Entity<Order>().HasIndex(x => x.PublicToken).IsUnique();
         b.Entity<Order>().HasIndex(x => new { x.PantryId, x.OrderDateUtc });

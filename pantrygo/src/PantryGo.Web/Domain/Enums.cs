@@ -70,6 +70,19 @@ public static class EnumLabels
     };
 }
 
+/// <summary>Result of decoding an uploaded branded QR image and comparing it with the location's ordering link.</summary>
+public enum QrVerification
+{
+    /// <summary>The image's QR code contains exactly the displayed ordering link.</summary>
+    Matches = 1,
+    /// <summary>It is a PantryGo ordering link for the same room, but the host or the embedded names differ.</summary>
+    SameRoomDifferentLink = 2,
+    /// <summary>It contains some other text or URL (another room, a short link, another site).</summary>
+    DifferentLink = 3,
+    /// <summary>No QR code could be read from the image.</summary>
+    Unreadable = 4,
+}
+
 public static class Roles
 {
     public const string Admin = "Admin";

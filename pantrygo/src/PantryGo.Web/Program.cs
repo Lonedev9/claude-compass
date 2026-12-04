@@ -143,6 +143,12 @@ if (knownProxies.Length > 0)
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TimeService>();
 builder.Services.AddScoped<LocationService>();
+builder.Services.AddScoped<BrandedQrService>();
+builder.Services.AddScoped<LocationExcelService>();
+builder.Services.AddSingleton(new AppPaths(dataDir));
+builder.Services.AddSingleton<MaintenanceGate>();
+builder.Services.AddSingleton<RestoreHooks>();
+builder.Services.AddScoped<BackupService>();
 builder.Services.AddScoped<MenuService>();
 builder.Services.AddScoped<OrderService>();
 builder.Services.AddScoped<ReportService>();
@@ -179,6 +185,15 @@ if (!app.Environment.IsDevelopment())
 }
 app.UseStatusCodePagesWithReExecute("/Error/{0}");
 app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseMiddleware<MaintenanceMiddleware>();
+// Backup uploads for a restore may exceed the server's default 30 MB request limit; raise it for that one endpoint only.
+app.Use((ctx, next) =>
+{
+    if (HttpMethods.IsPost(ctx.Request.Method) && ctx.Request.Path.Equals("/Admin/Backup/Upload", StringComparison.OrdinalIgnoreCase)
+        && ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+        limit.MaxRequestBodySize = ctx.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<PantryGoOptions>>().Value.MaxBackupUploadMegabytes * 1024L * 1024L + 1024 * 1024;
+    return next(ctx);
+});
 if (app.Configuration.GetValue("PantryGo:UseHttpsRedirection", true)) app.UseHttpsRedirection();
 app.MapStaticAssets();
 app.UseRouting();

@@ -13,7 +13,7 @@ namespace PantryGo.Web.Infrastructure;
 /// </summary>
 public static class CliCommands
 {
-    public static readonly string[] Names = ["create-admin", "migrate", "seed-demo", "backup", "import-dataverse", "help"];
+    public static readonly string[] Names = ["create-admin", "migrate", "seed-demo", "backup", "restore", "import-dataverse", "help"];
 
     public static bool IsCommand(string[] args) => args.Length > 0 && Names.Contains(args[0], StringComparer.OrdinalIgnoreCase);
 
@@ -37,7 +37,11 @@ public static class CliCommands
                 await db.Database.MigrateAsync();
                 return await CreateAdminAsync(sp, options, input, output);
             case "backup":
+                if (options.GetValueOrDefault("out") is { } o && o.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    return await BackupZipAsync(sp, o, output);
                 return await BackupAsync(db, options, output);
+            case "restore":
+                return await RestoreAsync(sp, options, output);
             case "import-dataverse":
                 await db.Database.MigrateAsync();
                 return await ImportDataverseAsync(sp, db, options, output);
@@ -63,6 +67,11 @@ public static class CliCommands
                       backup [--out <file.db>]
                           Writes a consistent copy of the live database (safe while the site is running).
                           Default: <data directory>/backups/pantrygo-<UTC timestamp>.db
+                          With --out <file.zip> it writes the same ZIP as Admin > Backup & Restore > Download.
+                      restore --file <backup.zip | name of a file in the backups folder> [--yes]
+                          Offline restore: STOP THE SITE (app pool) FIRST. Validates the backup, shows what will
+                          be replaced, saves the current database as backups/pre-restore-<timestamp>.db, restores,
+                          applies migrations and rolls back automatically on failure. Needs --yes to proceed.
                       seed-demo --yes  Adds sample data for local testing (only if the database is empty).
                       import-dataverse --source <data.zip | data.xml | folder> [--images <folder>] [--dry-run]
                           Imports buildings, floors, pantries, rooms, seats and the menu (categories, items,
@@ -158,18 +167,55 @@ public static class CliCommands
             output.WriteLine($"Refusing to overwrite existing file {target}.");
             return 1;
         }
-        await using var src = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={source};Mode=ReadOnly");
-        await using var dst = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={target};Pooling=False");
-        await src.OpenAsync();
-        await dst.OpenAsync();
-        src.BackupDatabase(dst);
-        await using (var cmd = dst.CreateCommand())
+        var check = await SqliteBackup.CopyToNewFileAsync(source, target);
+        output.WriteLine($"Backup written to {target} (integrity_check: {check}).");
+        return check == "ok" ? 0 : 1;
+    }
+
+    private static async Task<int> BackupZipAsync(IServiceProvider sp, string target, TextWriter output)
+    {
+        target = Path.GetFullPath(target);
+        if (File.Exists(target)) { output.WriteLine($"Refusing to overwrite existing file {target}."); return 1; }
+        await using (var f = File.Create(target))
+            await sp.GetRequiredService<PantryGo.Web.Services.BackupService>().WriteBackupZipAsync(f, "command line");
+        output.WriteLine($"Backup ZIP written to {target}.");
+        return 0;
+    }
+
+    private static async Task<int> RestoreAsync(IServiceProvider sp, Dictionary<string, string?> options, TextWriter output)
+    {
+        var file = options.GetValueOrDefault("file");
+        if (string.IsNullOrWhiteSpace(file)) { output.WriteLine("Missing --file <backup.zip | backups folder file name>. See 'help'."); return 1; }
+        var svc = sp.GetRequiredService<PantryGo.Web.Services.BackupService>();
+        PantryGo.Web.Services.RestoreInspection inspection;
+        if (svc.FindServerBackup(file) is not null) inspection = await svc.InspectServerBackupAsync(file);
+        else if (File.Exists(file))
         {
-            cmd.CommandText = "PRAGMA integrity_check;";
-            var check = (string?)await cmd.ExecuteScalarAsync();
-            output.WriteLine($"Backup written to {target} (integrity_check: {check}).");
-            return check == "ok" ? 0 : 1;
+            await using var s = File.OpenRead(file);
+            inspection = await svc.InspectZipAsync(s, Path.GetFileName(file));
         }
+        else { output.WriteLine($"File not found: {file}"); return 1; }
+
+        if (!inspection.IsValid)
+        {
+            output.WriteLine("The backup cannot be restored. Nothing was changed.");
+            foreach (var e in inspection.Errors) output.WriteLine("  ERROR: " + e);
+            return 1;
+        }
+        if (inspection.Manifest is { } m) output.WriteLine($"Backup created {m.CreatedUtc:yyyy-MM-dd HH:mm} UTC by {m.CreatedBy ?? "?"} (PantryGo {m.AppVersion ?? "?"}).");
+        output.WriteLine("                     now  ->  after restore");
+        foreach (var (t, label) in PantryGo.Web.Services.BackupService.CountedTables)
+            output.WriteLine($"  {label,-20} {inspection.CurrentCounts.GetValueOrDefault(t),5}  ->  {inspection.BackupCounts.GetValueOrDefault(t)}");
+        foreach (var n in inspection.Notes) output.WriteLine("  note: " + n);
+        if (!options.ContainsKey("yes"))
+        {
+            svc.DeleteStaged(inspection.Token);
+            output.WriteLine("Validation passed. Stop the site, then re-run with --yes to replace the current database.");
+            return 1;
+        }
+        var result = await svc.RestoreAsync(inspection.Token!, null, "command line");
+        output.WriteLine(result.Message);
+        return result.Success ? 0 : 1;
     }
 
     private static async Task<int> ImportDataverseAsync(IServiceProvider sp, AppDbContext db, Dictionary<string, string?> options, TextWriter output)

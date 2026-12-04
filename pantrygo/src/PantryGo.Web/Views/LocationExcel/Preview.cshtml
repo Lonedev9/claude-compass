@@ -1,0 +1,65 @@
+@model PantryGo.Web.Controllers.Admin.ExcelImportViewModel
+@using PantryGo.Web.Services
+@{
+    ViewData["Title"] = $"Import preview · {Model.Title}";
+    var p = Model.Plan!;
+    var shown = p.Rows.Where(r => r.Kind != RowChangeKind.Unchanged).ToList();
+}
+<div class="page-head">
+    <h1 class="list-title">Import preview · @Model.Title</h1>
+    <div class="actions"><a class="btn btn-secondary" href="@Model.BasePath/Excel/Import">Upload another file</a><a class="btn btn-secondary" href="@Model.BasePath">Back to list</a></div>
+</div>
+@if (Model.FileName is not null) { <p class="muted">File: <b>@Model.FileName</b></p> }
+@if (Model.Problem is not null) { <div class="alert alert-error" role="alert">@Model.Problem</div> }
+
+<div class="stats">
+    <div class="stat"><b>@p.New</b>new</div>
+    <div class="stat"><b>@p.Changed</b>changed</div>
+    <div class="stat"><b>@p.Unchanged</b>unchanged</div>
+    <div class="stat"><b>@p.Errors.Count</b>errors</div>
+</div>
+
+@if (p.Errors.Count > 0)
+{
+    <div class="alert alert-error" role="alert"><b>Nothing will be saved.</b> Fix these errors in the workbook and upload it again.</div>
+    <div class="table-wrap"><table class="table" id="import-errors">
+        <thead><tr><th>Row</th><th>Error</th></tr></thead>
+        <tbody>@foreach (var e in p.Errors) { <tr><td>@(e.RowNumber == 0 ? "—" : e.RowNumber.ToString())</td><td>@e.Message</td></tr> }</tbody>
+    </table></div>
+}
+@if (p.Warnings.Count > 0)
+{
+    <div class="alert alert-warn"><b>Please check:</b><ul>@foreach (var w in p.Warnings) { <li>@w</li> }</ul></div>
+}
+
+@if (shown.Count > 0)
+{
+    <h2 class="mt">@(p.Errors.Count > 0 ? "Rows that would change once the errors are fixed" : "Rows that will change")</h2>
+    <div class="table-wrap"><table class="table" id="import-rows">
+        <thead><tr><th>Row</th><th>Action</th><th>ID</th><th>Name</th><th>Details</th></tr></thead>
+        <tbody>
+        @foreach (var r in shown)
+        {
+            <tr><td>@r.RowNumber</td>
+                <td>@if (r.Kind == RowChangeKind.New) { <span class="badge status-2">New</span> } else { <span class="badge status-1">Changed</span> }</td>
+                <td>@(r.Id?.ToString() ?? "new")</td><td>@r.Name</td>
+                <td><ul class="plain">@foreach (var c in r.Changes) { <li>@c</li> }</ul></td></tr>
+        }
+        </tbody>
+    </table></div>
+}
+else if (p.Errors.Count == 0)
+{
+    <div class="alert alert-info">The workbook matches the current data; there is nothing to change.</div>
+}
+
+@if (p.CanApply && Model.Token is not null)
+{
+    <form method="post" asp-antiforgery="true" action="@Model.BasePath/Excel/Apply" class="card form mt">
+        <input type="hidden" name="token" value="@Model.Token" />
+        <input type="hidden" name="fingerprint" value="@p.Fingerprint" />
+        <input type="hidden" name="fileName" value="@Model.FileName" />
+        <p>Apply <b>@p.New</b> new and <b>@p.Changed</b> changed row(s) in one step. Records that are not in the file are left unchanged.</p>
+        <div class="actions"><button class="btn" type="submit">✔ Apply import</button><a class="btn btn-secondary" href="@Model.BasePath">Cancel</a></div>
+    </form>
+}

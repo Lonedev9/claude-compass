@@ -4,7 +4,7 @@ This is an ASP.NET Core replacement for the PantryGo Power Pages site.
 
 - **Customers** scan a QR code at their desk or room, then order drinks anonymously.
 - **Pantry staff** see each pantry's orders live on a dashboard and move them through New → In Progress → Completed or Cancelled.
-- **Administrators** manage locations, menus, users and QR codes, and run the consumption report.
+- **Administrators** manage locations, menus, users and QR codes, and run the consumption report. They can also import and export rooms and seats with Excel, upload branded QR images, and download or restore backups.
 
 | | |
 |---|---|
@@ -12,10 +12,11 @@ This is an ASP.NET Core replacement for the PantryGo Power Pages site.
 | Data | SQLite through EF Core 10 migrations (bundled SQLite 3.53.3) |
 | Sign-in | Local accounts (ASP.NET Core Identity), roles **Admin** and **Staff**, no self-registration |
 | Hosting target | Windows Server + IIS (in-process, ASP.NET Core Module V2) |
+| Extra packages | QRCoder (QR generation), ZXing.Net + StbImageSharp (decoding uploaded branded QR images; fully managed, no native imaging library). Excel files are read and written without third-party libraries. |
 
 Other documents:
 - [docs/SOURCE-INVENTORY.md](docs/SOURCE-INVENTORY.md): what the Power Pages export contains and how each part maps to this app.
-- [docs/OPERATIONS.md](docs/OPERATIONS.md): first administrator, users, backups and restore.
+- [docs/OPERATIONS.md](docs/OPERATIONS.md): first administrator, users, QR links and branded QR images, Excel import/export, backups and restore.
 - [docs/DATA-IMPORT.md](docs/DATA-IMPORT.md): the Dataverse export needed for the real buildings, rooms and menu, and how to import it.
 - [docs/DEPLOY-IIS.md](docs/DEPLOY-IIS.md): Windows Server / IIS deployment.
 - [docs/FINAL-REPORT.md](docs/FINAL-REPORT.md): what works, what was tested, gaps, and the information needed before go-live.
@@ -73,7 +74,7 @@ cd pantrygo
 dotnet test
 ```
 
-There are 125 tests: unit tests for rules, service tests on real SQLite, HTTP integration tests through the full middleware pipeline, Dataverse import tests (synthetic data) and CLI tests. See the final report for coverage.
+There are 148 tests: unit tests for rules, service tests on real SQLite, HTTP integration tests through the full middleware pipeline, Dataverse import tests (synthetic data), CLI tests, and tests for Excel import/export, branded QR verification, and backup/restore (including damaged backups and rollback after an injected failure). See the final report for coverage.
 
 ## Command line
 
@@ -83,7 +84,8 @@ Run these against the deployed app with `PantryGo.Web.exe <command>`, or locally
 |---|---|
 | `create-admin --username <u> --email <e> [--display-name <n>] [--password-stdin] [--additional]` | Creates an Administrator. Prompts for the password (not echoed), or reads one line from stdin with `--password-stdin`. Refuses if an administrator already exists, unless `--additional` is given. |
 | `migrate` | Applies database migrations, then exits. |
-| `backup [--out <file.db>]` | Takes a consistent online copy of the database and runs `PRAGMA integrity_check` on it. |
+| `backup [--out <file.db\|file.zip>]` | Takes a consistent online copy of the database and runs `PRAGMA integrity_check` on it. With a `.zip` name, writes the same backup ZIP as the browser download. |
+| `restore --file <backup.zip\|backups file name> [--yes]` | Offline restore, **with the site stopped**. Validates the backup and shows the before/after counts; with `--yes`, it saves a pre-restore copy, restores, migrates and rolls back on failure. See [OPERATIONS.md](docs/OPERATIONS.md#5-restore). |
 | `seed-demo --yes` | Adds sample data, only when the database has no master data. Not for production. |
 | `import-dataverse --source <data.zip\|data.xml\|folder> [--images <folder>] [--dry-run]` | Imports buildings, floors, pantries, rooms, seats and the menu (with photos) from a Dataverse export, keeping the Dataverse IDs. Backs up first, all-or-nothing, never touches accounts or orders. See [DATA-IMPORT.md](docs/DATA-IMPORT.md). |
 | `help` | Lists the commands. |
@@ -95,7 +97,7 @@ Settings come from `appsettings.json`, then `appsettings.{Environment}.json`, th
 | Key | Default | Meaning |
 |---|---|---|
 | `ConnectionStrings:PantryGo` | `Data Source=pantrygo.db` | SQLite database. A relative path is resolved against `DataDirectory`. |
-| `PantryGo:DataDirectory` | `<app>/App_Data` | Folder for the database, `keys/` and `backups/`. **In production, set an absolute path outside the site folder.** |
+| `PantryGo:DataDirectory` | `<app>/App_Data` | Folder for the database, `keys/`, `backups/` and `staging/` (short-lived uploads for imports and restores). **In production, set an absolute path outside the site folder.** |
 | `PantryGo:PublicBaseUrl` | *(request URL)* | Absolute URL encoded into QR codes, e.g. `https://pantry.example.com`. **Set this before printing QR codes.** |
 | `PantryGo:TimeZone` | *(server local)* | Windows or IANA time-zone ID. It defines "today" on the dashboard and the report's date ranges (production: `Arab Standard Time`, UTC+3). |
 | `PantryGo:AutoMigrate` | `true` | Apply pending migrations at startup. |
@@ -107,7 +109,8 @@ Settings come from `appsettings.json`, then `appsettings.{Environment}.json`, th
 | `PantryGo:DashboardRefreshSeconds` | `30` | Dashboard polling fallback. Live updates use SignalR. |
 | `PantryGo:ConfirmationCountdownSeconds` | `30` | How long the confirmation page shows before it auto-closes. |
 | `PantryGo:MaxLinesPerOrder` / `MaxQuantityPerLine` | `30` / `20` | Order size limits. |
-| `PantryGo:MaxImageBytes` | `2097152` | Largest menu image upload (JPEG, PNG, GIF or WebP, checked by file content). |
+| `PantryGo:MaxImageBytes` | `2097152` | Largest menu image upload (JPEG, PNG, GIF or WebP, checked by file content) and branded QR image upload (PNG or JPEG). |
+| `PantryGo:MaxBackupUploadMegabytes` | `256` | Largest backup ZIP accepted for a restore. If you raise it, also raise `maxAllowedContentLength` for `Admin/Backup/Upload` in `web.config`. |
 
 ## Project layout
 

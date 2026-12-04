@@ -1,0 +1,44 @@
+@model PantryGo.Web.Controllers.Admin.BackupIndexViewModel
+@{ ViewData["Title"] = "Backup & Restore"; }
+<div class="page-head"><h1 class="list-title">Backup &amp; Restore</h1></div>
+@if (Model.Problem is not null)
+{
+    <div class="alert alert-error" role="alert"><b>@Model.Problem</b>
+        @if (Model.Errors.Count > 0) { <ul id="restore-errors">@foreach (var e in Model.Errors) { <li>@e</li> }</ul> }
+    </div>
+}
+<div class="grid-2">
+    <div class="card">
+        <h2>Download a backup</h2>
+        <p class="muted small">A ZIP containing a consistent copy of the whole database (made with SQLite's online backup, safe while the site is in use) and a manifest with a checksum.
+            It includes user accounts and password hashes, locations, the menu and menu images, branded QR images, orders and settings, so store it securely.</p>
+        <p class="muted small"><b>Not included:</b> the Data Protection keys (<code>keys</code> folder) and configuration files such as <code>appsettings.Production.json</code>.
+            Restoring on this server keeps everyone signed in. Restoring on a new server (without the old keys) signs everyone out and old links in open forms stop working; nobody loses data.</p>
+        <div class="actions"><a class="btn" href="/Admin/Backup/Download">⬇ Download backup (.zip)</a></div>
+    </div>
+    <div class="card form">
+        <h2>Restore from a backup</h2>
+        <p class="muted small">Upload a ZIP downloaded from this page. It is checked first (structure, checksum, database integrity, version compatibility) and you will see what will be replaced
+            before you confirm. Up to @Model.MaxUploadMegabytes MB.</p>
+        <form method="post" asp-antiforgery="true" enctype="multipart/form-data" action="/Admin/Backup/Upload">
+            <div class="field"><label for="backup">Backup file (.zip)</label><input id="backup" name="backup" type="file" accept=".zip,application/zip" required /></div>
+            <div class="actions"><button class="btn" type="submit">Check backup</button></div>
+        </form>
+    </div>
+</div>
+
+<h2>Backups on the server</h2>
+<p class="muted small">A copy of the current database is saved here automatically before every restore (<code>pre-restore-…</code>), so a restore can be undone. Backups made with the
+    <code>backup</code> command also appear here. They are kept until someone deletes them from the server's <code>backups</code> folder.</p>
+<div class="table-wrap"><table class="table" id="server-backups">
+    <thead><tr><th>File</th><th>Saved (UTC)</th><th>Size</th><th></th></tr></thead>
+    <tbody>
+    @if (Model.ServerBackups.Count == 0) { <tr><td colspan="4" class="empty">No server backups yet.</td></tr> }
+    @foreach (var f in Model.ServerBackups)
+    {
+        <tr><td class="mono">@f.Name</td><td>@f.LastWriteTimeUtc.ToString("yyyy-MM-dd HH:mm")</td><td>@((f.Length / 1024.0 / 1024).ToString("0.0")) MB</td>
+            <td class="nowrap"><div class="actions"><a class="btn btn-secondary" href="/Admin/Backup/DownloadServer?name=@f.Name">⬇ ZIP</a>
+                <form method="post" asp-antiforgery="true" action="/Admin/Backup/StageServer"><input type="hidden" name="name" value="@f.Name" /><button class="btn btn-secondary" type="submit">Restore…</button></form></div></td></tr>
+    }
+    </tbody>
+</table></div>

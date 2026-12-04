@@ -167,7 +167,7 @@ public class PantriesController(AppDbContext db) : AdminBase
 }
 
 [Route("Admin/Rooms/[action]/{id?}")]
-public class RoomsController(AppDbContext db, LocationService locations) : AdminBase
+public class RoomsController(AppDbContext db, LocationService locations, BrandedQrService branded) : AdminBase
 {
     [HttpGet("/Admin/Rooms")]
     public async Task<IActionResult> Index(string? q, string? active, int page = 1, CancellationToken ct = default)
@@ -216,12 +216,17 @@ public class RoomsController(AppDbContext db, LocationService locations) : Admin
         return RedirectToAction(nameof(Index));
     }
 
-    /// <summary>QR code image for a room (replaces the GenerateRoomQRCode flow + api.qrserver.com).</summary>
+    /// <summary>
+    /// QR code image for a room (replaces the GenerateRoomQRCode flow + api.qrserver.com). Returns the uploaded
+    /// branded image when there is one, unless <paramref name="generated"/> asks for the system-generated code.
+    /// </summary>
     [HttpGet]
-    public async Task<IActionResult> Qr(int id, CancellationToken ct)
+    public async Task<IActionResult> Qr(int id, bool generated, CancellationToken ct)
     {
         var room = await LoadRoom(id, ct);
         if (room is null) return NotFound();
+        if (!generated && await branded.ImageForAsync("Rooms", id, ct) is { } img)
+            return File(img.Data, img.ContentType, $"room-{room.Id}-qr-branded.{(img.ContentType == "image/png" ? "png" : "jpg")}");
         return File(QrCodeService.Png(locations.BuildOrderUrl(room, BaseUrl())), "image/png", $"room-{room.Id}-qr.png");
     }
 
@@ -232,11 +237,19 @@ public class RoomsController(AppDbContext db, LocationService locations) : Admin
         var query = db.Rooms.AsNoTracking().Include(r => r.Pantry).Include(r => r.Floor).ThenInclude(f => f!.Building).AsQueryable();
         query = ids is { Length: > 0 } ? query.Where(r => ids.Contains(r.Id)) : query.Where(r => r.IsActive);
         var rooms = await query.OrderBy(r => r.Floor!.Building!.Name).ThenBy(r => r.Floor!.Name).ThenBy(r => r.Name).ToListAsync(ct);
+        var roomIds = rooms.Select(r => r.Id).ToList();
+        var images = await db.LocationQrImages.AsNoTracking().Where(i => i.RoomId != null && roomIds.Contains(i.RoomId.Value))
+            .Select(i => new { RoomId = i.RoomId!.Value, i.UploadedAtUtc, i.DecodedText }).ToDictionaryAsync(i => i.RoomId, ct);
         var cards = rooms.Select(r =>
         {
             var url = locations.BuildOrderUrl(r, BaseUrl());
-            return new QrCard(r.Name, $"{r.Floor!.Building!.Name} · {r.Floor.Name} · {r.Pantry!.Name}", r.LocationType.Label(), url, QrCodeService.Svg(url));
+            var img = images.GetValueOrDefault(r.Id);
+            return new QrCard(r.Name, $"{r.Floor!.Building!.Name} · {r.Floor.Name} · {r.Pantry!.Name}", r.LocationType.Label(), url,
+                img is null ? QrCodeService.Svg(url) : null,
+                img is null ? null : $"/Admin/Rooms/QrImage/{r.Id}?v={img.UploadedAtUtc.Ticks}",
+                img is not null && img.DecodedText != url, $"/Admin/Rooms/QrCode/{r.Id}");
         }).ToList();
+        ViewBag.BackUrl = "/Admin/Rooms";
         return View("QrSheet", cards);
     }
 
@@ -269,10 +282,12 @@ public class RoomsController(AppDbContext db, LocationService locations) : Admin
     }
 }
 
-public sealed record QrCard(string Title, string Subtitle, string Type, string Url, string Svg);
+/// <summary>One printable QR card: either the generated SVG or the uploaded branded image.</summary>
+public sealed record QrCard(string Title, string Subtitle, string Type, string Url, string? Svg, string? ImageUrl = null,
+    bool ImageNotVerified = false, string? ManageUrl = null);
 
 [Route("Admin/Seats/[action]/{id?}")]
-public class SeatsController(AppDbContext db, LocationService locations) : AdminBase
+public class SeatsController(AppDbContext db, LocationService locations, BrandedQrService branded) : AdminBase
 {
     [HttpGet("/Admin/Seats")]
     public async Task<IActionResult> Index(string? q, string? active, int page = 1, CancellationToken ct = default)
@@ -322,18 +337,47 @@ public class SeatsController(AppDbContext db, LocationService locations) : Admin
     /// <summary>
     /// Seat QR codes point at the seat's room. Order Now v17 no longer reads Seat/SeatID from the
     /// URL (the customer types the seat number), so the room link is what the source would encode.
+    /// Returns the seat's uploaded branded image when there is one, unless <paramref name="generated"/> is set.
     /// </summary>
     [HttpGet]
-    public async Task<IActionResult> Qr(int id, CancellationToken ct)
+    public async Task<IActionResult> Qr(int id, bool generated, CancellationToken ct)
     {
-        var seat = await db.Seats.AsNoTracking()
-            .Include(s => s.Room).ThenInclude(r => r!.Pantry)
-            .Include(s => s.Room).ThenInclude(r => r!.Floor).ThenInclude(f => f!.Building)
-            .FirstOrDefaultAsync(s => s.Id == id, ct);
+        var seat = await SeatQuery().FirstOrDefaultAsync(s => s.Id == id, ct);
         if (seat?.Room is null) return NotFound();
-        var url = locations.BuildOrderUrl(seat.Room, $"{Request.Scheme}://{Request.Host}{Request.PathBase}");
+        if (!generated && await branded.ImageForAsync("Seats", id, ct) is { } img)
+            return File(img.Data, img.ContentType, $"seat-{seat.Id}-qr-branded.{(img.ContentType == "image/png" ? "png" : "jpg")}");
+        var url = locations.BuildOrderUrl(seat.Room, BaseUrl());
         return File(QrCodeService.Png(url), "image/png", $"seat-{seat.Id}-qr.png");
     }
+
+    /// <summary>Printable QR sheet for the selected (or all active) seats.</summary>
+    [HttpGet]
+    public async Task<IActionResult> QrSheet([FromQuery] int[]? ids, CancellationToken ct)
+    {
+        var query = SeatQuery();
+        query = ids is { Length: > 0 } ? query.Where(s => ids.Contains(s.Id)) : query.Where(s => s.IsActive);
+        var seats = await query.OrderBy(s => s.Room!.Name).ThenBy(s => s.Name).ToListAsync(ct);
+        var seatIds = seats.Select(s => s.Id).ToList();
+        var images = await db.LocationQrImages.AsNoTracking().Where(i => i.SeatId != null && seatIds.Contains(i.SeatId.Value))
+            .Select(i => new { SeatId = i.SeatId!.Value, i.UploadedAtUtc, i.DecodedText }).ToDictionaryAsync(i => i.SeatId, ct);
+        var cards = seats.Select(s =>
+        {
+            var url = locations.BuildOrderUrl(s.Room!, BaseUrl());
+            var img = images.GetValueOrDefault(s.Id);
+            return new QrCard($"Seat {s.Name}", $"{s.Room!.Name} · {s.Room.Floor!.Building!.Name} · {s.Room.Floor.Name}", s.LocationType.Label(), url,
+                img is null ? QrCodeService.Svg(url) : null,
+                img is null ? null : $"/Admin/Seats/QrImage/{s.Id}?v={img.UploadedAtUtc.Ticks}",
+                img is not null && img.DecodedText != url, $"/Admin/Seats/QrCode/{s.Id}");
+        }).ToList();
+        ViewBag.BackUrl = "/Admin/Seats";
+        return View("~/Views/Rooms/QrSheet.cshtml", cards);
+    }
+
+    private IQueryable<Seat> SeatQuery() => db.Seats.AsNoTracking()
+        .Include(s => s.Room).ThenInclude(r => r!.Pantry)
+        .Include(s => s.Room).ThenInclude(r => r!.Floor).ThenInclude(f => f!.Building);
+
+    private string BaseUrl() => $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
 
     private async Task Validate(Seat m)
     {

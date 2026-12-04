@@ -182,3 +182,29 @@ public class OrderItemModifier
     /// <summary>Snapshot of the group's display order for this item, used to sort modifiers on the dashboard.</summary>
     public int? DisplayOrder { get; set; }
 }
+
+/// <summary>
+/// A marketing-designed ("branded") QR image uploaded for one room or one seat. Stored in the database
+/// (so it is part of every backup), never on disk. The ordering link itself is not stored here as the
+/// source of truth: it is always rebuilt from the location, and <see cref="LinkAtUpload"/> records what it
+/// was when the image was checked, so a later host/name change can be flagged.
+/// </summary>
+public class LocationQrImage
+{
+    public int Id { get; set; }
+    public int? RoomId { get; set; }
+    public Room? Room { get; set; }
+    public int? SeatId { get; set; }
+    public Seat? Seat { get; set; }
+    [Required, MaxLength(100)] public string ContentType { get; set; } = "";
+    [Required] public byte[] Data { get; set; } = [];
+    public int Width { get; set; }
+    public int Height { get; set; }
+    [MaxLength(260)] public string? OriginalFileName { get; set; }
+    /// <summary>Text decoded from the image's QR code, or null when no code could be read.</summary>
+    [MaxLength(4000)] public string? DecodedText { get; set; }
+    [Required, MaxLength(4000)] public string LinkAtUpload { get; set; } = "";
+    public QrVerification Verification { get; set; }
+    public DateTime UploadedAtUtc { get; set; }
+    [MaxLength(256)] public string? UploadedBy { get; set; }
+}
