@@ -1,6 +1,6 @@
 @model PagedList<MenuItemModifierGroup>
 @{ ViewData["Title"] = "Menu Item ↔ Modifier Groups"; }
-<div class="page-head"><h1>Menu Item ↔ Modifier Groups</h1><div class="actions"><a class="btn" href="/Admin/MenuItemModifierGroups/Create">+ New Menu Item Modifier Group</a></div></div>
+<div class="page-head"><h1 class="list-title">Menu Item Modifier Group List</h1><div class="actions"><a class="btn" href="/Admin/MenuItemModifierGroups/Create">+ New Menu Item Modifier Group</a></div></div>
 <partial name="_ActiveFilter" model='(Model.Q, Model.Active, "Search items or groups")' />
 <div class="table-wrap">
 <table class="table">

@@ -49,7 +49,7 @@ public class DashboardController(AppDbContext db, OrderService orders, TimeServi
                 id = o.Id,
                 status = (int)o.Status,
                 statusLabel = o.Status.Label(),
-                orderTime = time.ToLocal(o.OrderDateUtc).ToString("dd MMM HH:mm"),
+                orderTime = time.ToLocal(o.OrderDateUtc).ToString("MMM dd hh:mm tt", System.Globalization.CultureInfo.InvariantCulture),
                 building = o.Building, floor = o.Floor, room = o.Room, seat = o.Seat,
                 locationType = o.LocationType, pantry = o.Pantry,
                 cancelledByCustomer = o.CancelledByCustomer,

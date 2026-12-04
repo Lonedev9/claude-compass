@@ -7,8 +7,13 @@
     <title>@(ViewData["Title"] ?? "Order") · PantryGo</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body class="cust-body">
+<body class="cust-body @(ViewData["BodyClass"])">
+<partial name="_Brand" model="@(ViewData["BandTitle"] as bool? ?? true)" />
 @RenderBody()
+@if (ViewData["ShowFooter"] as bool? == true)
+{
+    <div class="cust-footer">Copyright © @DateTime.UtcNow.Year. All rights reserved.</div>
+}
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 @await RenderSectionAsync("Scripts", required: false)
 </body>

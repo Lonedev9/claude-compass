@@ -34,29 +34,32 @@
         var options = '<option value="' + o.status + '" selected>' + esc(o.statusLabel) + '</option>'
             + o.next.map(function (n) { return '<option value="' + n.value + '">' + esc(n.label) + '</option>'; }).join('');
         var finalText = o.status === 4 ? (o.cancelledByCustomer ? '❌ Cancelled by customer' : '❌ Cancelled') : '✅ Order Completed';
-        var items = o.items.length === 0 ? '<div class="empty-col">No items found</div>' : o.items.map(function (i) {
-            return '<div class="order-item"><div class="item-row"><span>' + esc(i.name) + '</span><span class="item-qty">x' + i.quantity + '</span></div>'
-                + (i.modifiers.length ? '<div>' + i.modifiers.map(function (m) { return '<span class="mod-tag">' + esc(m) + '</span>'; }).join('') + '</div>' : '')
+        var items = o.items.length === 0 ? '<div class="loading-items">No items found</div>' : o.items.map(function (i) {
+            return '<div class="order-item"><div class="item-row"><span class="item-name">' + esc(i.name) + '</span><span class="item-qty">x' + i.quantity + '</span></div>'
+                + (i.modifiers.length ? '<div class="item-mods">' + i.modifiers.map(function (m) { return '<span class="mod-tag">' + esc(m) + '</span>'; }).join('') + '</div>' : '')
                 + '</div>';
         }).join('');
+        // Markup follows the Power Pages Operator Dashboard card (card-top / location grid / items / status section).
         return '<article class="order-card' + (isNew ? ' flash' : '') + '" data-id="' + o.id + '">'
-            + '<div class="top"><div><div class="oid">Order #' + o.id + '</div><div class="otime">' + esc(o.orderTime) + '</div></div>'
-            + '<span class="badge status-' + o.status + '">' + esc(o.statusLabel) + '</span></div>'
-            + '<div class="body"><div class="section-title">📍 Location</div><div class="loc-grid">'
+            + '<div class="card-top"><div><div class="order-id">Order #' + o.id + '</div><div class="order-time">' + esc(o.orderTime) + '</div></div>'
+            + '<span class="status-badge badge-' + o.status + '">' + esc(o.statusLabel) + '</span></div>'
+            + '<div class="card-body"><div class="loc-section"><div class="section-title">📍 Location</div><div class="loc-grid">'
             + loc('Building', o.building) + loc('Floor', o.floor) + loc('Room', o.room)
             + loc('Seat', o.seat) + loc('Location Type', o.locationType) + loc('Pantry', o.pantry)
-            + '</div><div class="section-title">🛒 Order Items</div>' + items + '</div>'
-            + '<div class="status-row">'
+            + '</div></div><div class="items-section"><div class="section-title">🛒 Order Items</div>' + items + '</div></div>'
+            + '<div class="status-section">'
             + (final
-                ? '<button class="btn btn-sm btn-block" type="button" disabled>' + finalText + '</button>'
-                : '<label class="sr-only" for="sel-' + o.id + '">Update order status</label>'
-                  + '<select id="sel-' + o.id + '" data-current="' + o.status + '">' + options + '</select>'
-                  + '<button class="btn btn-sm update-btn" type="button" data-id="' + o.id + '">Update Status</button>')
+                ? '<div class="status-label">Update Order Status</div>'
+                  + '<select class="status-select" disabled aria-label="Order status"><option>' + esc(o.statusLabel) + '</option></select>'
+                  + '<button class="update-btn update-btn-final" type="button" disabled>' + finalText + '</button>'
+                : '<label class="status-label" for="sel-' + o.id + '">Update Order Status</label>'
+                  + '<select class="status-select" id="sel-' + o.id + '" data-current="' + o.status + '">' + options + '</select>'
+                  + '<button class="update-btn" type="button" data-id="' + o.id + '">Update Status</button>')
             + '</div></article>';
     }
 
     function loc(label, value) {
-        return '<div><div class="loc-label">' + label + '</div><div class="loc-value">' + esc(value) + '</div></div>';
+        return '<div class="loc-item"><div class="loc-label">' + label + '</div><div class="loc-value" title="' + esc(value) + '">' + esc(value) + '</div></div>';
     }
 
     function render(orders) {
@@ -70,7 +73,7 @@
         var empty = { 1: 'No new orders', 2: 'No orders in progress', 3: 'No completed orders' };
         [1, 2, 3].forEach(function (s) {
             $('col-' + s).innerHTML = groups[s].length ? groups[s].join('') : '<div class="empty-col">' + empty[s] + '</div>';
-            $('count-' + s).textContent = groups[s].length ? '(' + groups[s].length + ')' : '';
+            $('count-' + s).textContent = groups[s].length;
         });
         var arrived = known !== null && orders.some(function (o) { return !known[o.id]; });
         known = seen;

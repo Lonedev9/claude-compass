@@ -1,0 +1,5 @@
+@* The Power Pages "Mobile Header" band: green strip with the white MPD logo, optionally followed by the site title. *@
+@model bool
+<div class="brand-band" id="test-header-marker">
+    <a href="~/" class="brand-band-link"><img src="~/img/MPD-logo-white.png" alt="Msheireb Properties" class="brand-logo" />@if (Model) {<span class="site-title">PantryGo</span>}</a>
+</div>

@@ -1,14 +1,17 @@
 @model OrderNowViewModel
 @{
     Layout = "_CustomerLayout";
-    ViewData["Title"] = "Order";
+    ViewData["Title"] = "Order Now";
+    ViewData["BandTitle"] = false;   // Power Pages shows only the logo on Order Now
+    ViewData["ShowFooter"] = true;
+    ViewData["BodyClass"] = "order-now";
     var json = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
 }
-<header class="cust-header">
+<header class="cust-header" id="page-header">
     <h1>Scan…Order…Refresh</h1>
     @if (Model.Location is { } loc)
     {
-        <div class="loc">@loc.Building · @loc.Floor · @loc.Room <span class="muted">(@loc.LocationType.Label())</span> — Pantry: @loc.Pantry</div>
+        <div class="loc header-info">@loc.Building · @loc.Floor · @loc.Room <span class="muted">(@loc.LocationType.Label())</span> — Pantry: @loc.Pantry</div>
     }
 </header>
 

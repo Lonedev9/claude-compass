@@ -1,6 +1,6 @@
 @model PagedList<Modifier>
 @{ ViewData["Title"] = "Modifiers"; }
-<div class="page-head"><h1>Modifiers</h1><div class="actions"><a class="btn" href="/Admin/Modifiers/Create">+ New Modifier</a></div></div>
+<div class="page-head"><h1 class="list-title">Modifier List</h1><div class="actions"><a class="btn" href="/Admin/Modifiers/Create">+ New Modifier</a></div></div>
 <partial name="_ActiveFilter" model='(Model.Q, Model.Active, "Search modifiers or groups")' />
 <div class="table-wrap">
 <table class="table">

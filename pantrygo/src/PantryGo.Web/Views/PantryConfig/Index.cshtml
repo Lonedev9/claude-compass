@@ -1,68 +1,90 @@
 @model PantryConfigViewModel
-@{ ViewData["Title"] = "Pantry Config"; }
-<div class="page-head"><h1>⚙️ Pantry Device Configuration</h1></div>
-<p class="muted">Configure a tablet to a pantry for operator dashboard access.</p>
-<div class="card">
-    <h3>📋 How to configure a tablet</h3>
-    <ol>
-        <li>Select an available pantry and tap <b>Configure</b>.</li>
-        <li>On the tablet, open the dashboard URL and sign in with a <b>Staff</b> account (tick “Keep me signed in”).</li>
-        <li>In the tablet browser menu choose <b>Add to Home screen</b> for quick access.</li>
-    </ol>
-</div>
-
-@if (Model.JustConfigured is { } jc && Model.DashboardUrl is { } url)
-{
-    <div class="card">
-        <h2>✅ @jc.Name configured</h2>
-        <div class="field"><label for="dash-url">Dashboard URL</label><input id="dash-url" class="input mono" readonly value="@url" /></div>
-        <div class="actions">
-            <button class="btn btn-secondary" type="button" data-copy="#dash-url">📋 Copy URL</button>
-            <a class="btn" href="@url" target="_blank" rel="noopener">🚀 Open Dashboard</a>
-        </div>
-    </div>
+@{
+    // Same frame as the Power Pages "Pantry Config" page: logo band, beige top bar, centred 520px column.
+    Layout = "_BoardLayout";
+    ViewData["Title"] = "Pantry Config";
+    var url = Model.DashboardUrl;
 }
+<div class="topbar">
+    <div class="topbar-left"><h1>Pantry Config</h1></div>
+    <div class="topbar-right"><a class="home-btn" href="/">Home</a></div>
+</div>
+<div class="config-body"><div class="page-wrap config-wrap">
+    <div class="page-header">
+        <div class="icon">⚙️</div>
+        <h1>Pantry Device Configuration</h1>
+        <p>Configure a tablet to a pantry for operator dashboard access</p>
+    </div>
 
-<div class="grid-2">
-    <div class="card">
-        <h2>Available pantries (not yet configured)</h2>
-        @if (Model.Available.Count == 0)
-        {
-            <p class="muted">All pantries are configured.</p>
-        }
-        else
-        {
-            <table class="table">
-                <thead><tr><th>ID</th><th>Pantry</th><th>Floor</th><th>Side</th><th></th></tr></thead>
-                <tbody>
+    @if (TempData["Message"] is string msg) { <div class="alert alert-success" role="status">@msg</div> }
+    @if (TempData["Error"] is string err) { <div class="alert alert-error" role="alert">@err</div> }
+
+    <div class="instructions">
+        <h3>📋 How to configure a tablet</h3>
+        <ol>
+            <li>Select an available pantry below and tap <b>Configure</b>.</li>
+            <li>On the tablet, open the dashboard URL (use <b>Copy URL</b> and send it to the tablet, or tap <b>Dashboard</b> on the tablet itself).</li>
+            <li>Sign in with that pantry's <b>Staff</b> account and tick <b>Keep me signed in</b>.</li>
+            <li>In the browser menu choose <b>Add to Home screen</b> for one-tap access.</li>
+            <li>Open the shortcut and tap <b>⛶ Fullscreen</b> on the dashboard.</li>
+        </ol>
+    </div>
+
+    <form class="card" method="post" action="/Order/Pantry-Config/configure">
+        @Html.AntiForgeryToken()
+        <h2>Select Pantry</h2>
+        <label for="pantry-select">Available Pantries (Not Yet Configured)</label>
+        <select id="pantry-select" name="pantryId" required disabled="@(Model.Available.Count == 0)">
+            @if (Model.Available.Count == 0)
+            {
+                <option value="">All pantries are configured</option>
+            }
+            else
+            {
+                <option value="">— Select a pantry —</option>
                 @foreach (var p in Model.Available)
                 {
-                    <tr><td>@p.Id</td><td>@p.Name</td><td>@p.Floor?.Name</td><td>@(p.Side?.Label() ?? "—")</td>
-                        <td><form method="post" action="/Order/Pantry-Config/configure">@Html.AntiForgeryToken()<input type="hidden" name="pantryId" value="@p.Id" /><button class="btn btn-sm" type="submit">⚙️ Configure</button></form></td></tr>
+                    <option value="@p.Id">@p.Name@(p.Floor is null ? "" : " · " + p.Floor.Name)@(p.Side is null ? "" : " · " + p.Side.Value.Label())</option>
                 }
-                </tbody>
-            </table>
-        }
-    </div>
+            }
+        </select>
+
+        <h2 class="mt">Configuration Actions</h2>
+        <div class="url-box @(url is null ? "empty" : "")" id="dash-url">@(url ?? "Dashboard URL will appear here after configuration")</div>
+        @if (Model.JustConfigured is { } jc) { <p class="muted small mt-s">✅ <b>@jc.Name</b> is configured.</p> }
+        <div class="btn-row">
+            <button class="btn btn-configure" type="submit" disabled="@(Model.Available.Count == 0)">⚙️ Configure</button>
+            <button class="btn btn-copy" type="button" data-copy="#dash-url" disabled="@(url is null)">📋 Copy URL</button>
+            @if (url is null)
+            {
+                <button class="btn btn-open" type="button" disabled>🚀 Dashboard</button>
+            }
+            else
+            {
+                <a class="btn btn-open" href="@url" target="_blank" rel="noopener">🚀 Dashboard</a>
+            }
+        </div>
+    </form>
+
     <div class="card">
-        <h2>Configured pantries</h2>
+        <h2>Configured Pantries</h2>
         @if (Model.Configured.Count == 0)
         {
-            <p class="muted">No pantry has a configured device yet.</p>
+            <p class="muted small">No pantry has a configured device yet.</p>
         }
         else
         {
-            <table class="table">
-                <thead><tr><th>Pantry</th><th>Side</th><th></th></tr></thead>
-                <tbody>
-                @foreach (var p in Model.Configured)
-                {
-                    <tr><td><a href="/Order/operator-dashboard?PantryID=@p.Id&PantryName=@Uri.EscapeDataString(p.Name)">@p.Name</a></td><td>@(p.Side?.Label() ?? "—")</td>
-                        <td class="nowrap"><a class="btn btn-sm btn-secondary" href="/Order/Pantry-Config?configured=@p.Id">URL</a>
-                            <form method="post" action="/Order/Pantry-Config/release" class="actions" data-confirm="Release @p.Name so it can be paired with another device?">@Html.AntiForgeryToken()<input type="hidden" name="pantryId" value="@p.Id" /><button class="btn btn-sm btn-danger" type="submit">Release</button></form></td></tr>
-                }
-                </tbody>
-            </table>
+            @foreach (var p in Model.Configured)
+            {
+                <div class="pantry-row">
+                    <div><a href="/Order/operator-dashboard?PantryID=@p.Id&PantryName=@Uri.EscapeDataString(p.Name)">@p.Name</a>
+                        <span class="muted small">@(p.Side?.Label())</span></div>
+                    <div class="pantry-row-actions">
+                        <a class="btn btn-sm btn-secondary" href="/Order/Pantry-Config?configured=@p.Id">URL</a>
+                        <form method="post" action="/Order/Pantry-Config/release" data-confirm="Release @p.Name so it can be paired with another device?">@Html.AntiForgeryToken()<input type="hidden" name="pantryId" value="@p.Id" /><button class="btn btn-sm btn-danger" type="submit">Release</button></form>
+                    </div>
+                </div>
+            }
         }
     </div>
-</div>
+</div></div>

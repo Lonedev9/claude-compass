@@ -1,6 +1,6 @@
 @model PagedList<Pantry>
 @{ ViewData["Title"] = "Pantries"; }
-<div class="page-head"><h1>Pantries</h1><div class="actions"><a class="btn" href="/Admin/Pantries/Create">+ New Pantry</a></div></div>
+<div class="page-head"><h1 class="list-title">Pantry List</h1><div class="actions"><a class="btn" href="/Admin/Pantries/Create">+ New Pantry</a></div></div>
 <partial name="_ActiveFilter" model='(Model.Q, Model.Active, "Search pantries")' />
 <div class="table-wrap">
 <table class="table">

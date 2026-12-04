@@ -12,66 +12,79 @@
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     @await RenderSectionAsync("Head", required: false)
 </head>
-<body>
-<header class="topnav">
-    <div class="topnav-inner">
-        <a class="brand" href="/"><span class="brand-mark">PG</span> PantryGo</a>
+<body class="staff-body">
+@* Mirrors the Power Pages "Header" template: green Bootstrap navbar, white MPD logo + site title, menu on the right. *@
+<nav class="navbar topnav" aria-label="Main">
+    <div class="nav-container">
+        <a class="brand" href="/"><img src="~/img/MPD-logo-white.png" alt="Msheireb Properties" class="brand-logo" /><span class="site-title">PantryGo</span></a>
         @if (isStaff)
         {
-            <details class="nav-toggle"><summary aria-label="Menu">☰ Menu</summary></details>
-            <div class="nav-collapse nav-links">
-                <a href="/Order/operator-dashboard">Operator Dashboard</a>
-                <a href="/Orders">Orders</a>
+            <details class="nav-toggle"><summary aria-label="Toggle navigation"><span class="nav-toggle-icon" aria-hidden="true"></span></summary></details>
+            <div class="nav-collapse nav-links menu-bar">
+                <a href="/">Home</a>
                 @if (isAdmin)
                 {
                     <details class="nav-group">
                         <summary>Master</summary>
                         <div class="nav-menu">
-                            <a href="/Admin/Buildings">Buildings</a>
-                            <a href="/Admin/Floors">Floors</a>
-                            <a href="/Admin/Pantries">Pantries</a>
-                            <a href="/Admin/Rooms">Rooms / Locations</a>
-                            <a href="/Admin/Seats">Seats</a>
+                            <a href="/Admin/Buildings">Building</a>
+                            <a href="/Admin/Floors">Floor</a>
+                            <a href="/Admin/Pantries">Pantry</a>
+                            <a href="/Admin/Rooms">Room-Location</a>
+                            <a href="/Admin/Seats">Seat-Location</a>
                         </div>
                     </details>
                     <details class="nav-group">
                         <summary>Menu</summary>
                         <div class="nav-menu">
-                            <a href="/Admin/MenuCategories">Menu Categories</a>
-                            <a href="/Admin/MenuItems">Menu Items</a>
-                            <a href="/Admin/ModifierGroups">Modifier Groups</a>
-                            <a href="/Admin/Modifiers">Modifiers</a>
-                            <a href="/Admin/MenuItemModifierGroups">Menu Item ↔ Modifier Groups</a>
+                            <a href="/Admin/MenuCategories">Menu Category</a>
+                            <a href="/Admin/MenuItems">Menu Item</a>
+                            <a href="/Admin/ModifierGroups">Modifier Group</a>
+                            <a href="/Admin/Modifiers">Modifier</a>
+                            <a href="/Admin/MenuItemModifierGroups">Menu Item Modifier Group</a>
                         </div>
                     </details>
-                    <a href="/Reports/Consumption">Reports</a>
+                }
+                <details class="nav-group">
+                    <summary>Order</summary>
+                    <div class="nav-menu">
+                        <a href="/Orders">Order Details</a>
+                        <a href="/Order/operator-dashboard">Operator Dashboard</a>
+                    </div>
+                </details>
+                @if (isAdmin)
+                {
                     <details class="nav-group">
                         <summary>Admin</summary>
                         <div class="nav-menu">
+                            <a href="/Reports/Consumption">Consumption Report</a>
                             <a href="/Order/Pantry-Config">Pantry Config</a>
                             <a href="/Admin/Rooms/QrSheet">QR Code Sheet</a>
                             <a href="/Users">Users</a>
                         </div>
                     </details>
                 }
-                <div class="nav-user">
-                    <a href="/Account/ChangePassword" title="Change password">@displayName</a>
-                    <form method="post" asp-antiforgery="true" action="/Account/Logout"><button class="linkbtn" type="submit">Sign out</button></form>
-                </div>
+                <details class="nav-group nav-user">
+                    <summary>@displayName</summary>
+                    <div class="nav-menu nav-menu-end">
+                        <a href="/Account/ChangePassword">Change password</a>
+                        <form method="post" asp-antiforgery="true" action="/Account/Logout"><button class="linkbtn" type="submit">Sign out</button></form>
+                    </div>
+                </details>
             </div>
         }
         else if (User.Identity?.IsAuthenticated == true)
         {
-            <div class="nav-user">
+            <div class="nav-links menu-bar">
                 <form method="post" asp-antiforgery="true" action="/Account/Logout"><button class="linkbtn" type="submit">Sign out</button></form>
             </div>
         }
         else
         {
-            <div class="nav-user"><a class="linkbtn" href="/Account/Login">Staff sign-in</a></div>
+            <div class="nav-links menu-bar"><a href="/Account/Login">Sign in</a></div>
         }
     </div>
-</header>
+</nav>
 <main class="page">
     @if (TempData["Message"] is string msg)
     {
@@ -83,6 +96,9 @@
     }
     @RenderBody()
 </main>
+<footer class="footer" role="contentinfo">
+    <div class="footer-bottom"><div class="nav-container">Copyright © @DateTime.UtcNow.Year. All rights reserved.</div></div>
+</footer>
 <script src="~/js/site.js" asp-append-version="true"></script>
 @await RenderSectionAsync("Scripts", required: false)
 </body>

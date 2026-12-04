@@ -5,6 +5,7 @@
     var o = Model.Order;
     var cancelled = o.Status == OrderStatus.Cancelled;
 }
+<div class="topbar"><div class="topbar-left"><h1>Order Confirmation</h1></div></div>
 <div class="conf-wrap" id="conf" data-countdown="@Model.CountdownSeconds">
     @if (Model.Message is not null)
     {
@@ -13,12 +14,12 @@
     <div class="conf-header @(cancelled ? "cancelled" : "")">
         <div class="icon">@(cancelled ? "❌" : "✅")</div>
         <h1>@(cancelled ? "Order Cancelled" : "Order Placed!")</h1>
-        <div class="num">Order #@o.Id</div>
-        <span class="badge status-@((int)o.Status)">@o.Status.Label()</span>
+        <div class="num order-num">Order #@o.Id</div>
+        <span class="status-pill">@o.Status.Label()</span>
     </div>
 
     <div class="countdown" id="countdown-card">
-        <span>This page closes automatically in</span>
+        <span class="countdown-label">This page closes automatically in</span>
         <b><span id="countdown-num">@Model.CountdownSeconds</span>s</b>
     </div>
 
@@ -28,16 +29,16 @@
         @foreach (var item in o.Items)
         {
             <div class="item">
-                <div class="row"><span>@item.Name</span><span>x@(item.Quantity)</span></div>
+                <div class="row"><span class="item-name">@item.Name</span><span class="item-qty">x@(item.Quantity)</span></div>
                 @if (item.Modifiers.Count > 0) { <div class="mods">@string.Join(", ", item.Modifiers.Select(m => m.Name))</div> }
             </div>
         }
     </div>
 
     <div class="conf-actions">
-        <button type="button" class="btn btn-danger btn-lg" id="cancel-btn" disabled="@(!Model.CanCancel)"
+        <button type="button" class="btn btn-lg btn-cancel" id="cancel-btn" disabled="@(!Model.CanCancel)"
                 title="@(Model.CanCancel ? "" : "Cannot cancel — order is " + o.Status.Label())">Cancel Order</button>
-        <button type="button" class="btn btn-secondary btn-lg" id="close-btn">Close</button>
+        <button type="button" class="btn btn-lg btn-close" id="close-btn">Close</button>
     </div>
 </div>
 

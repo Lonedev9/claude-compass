@@ -1,6 +1,6 @@
 @model PagedList<Building>
 @{ ViewData["Title"] = "Buildings"; }
-<div class="page-head"><h1>Buildings</h1><div class="actions"><a class="btn" href="/Admin/Buildings/Create">+ New Building</a></div></div>
+<div class="page-head"><h1 class="list-title">Building List</h1><div class="actions"><a class="btn" href="/Admin/Buildings/Create">+ New Building</a></div></div>
 <partial name="_ActiveFilter" model='(Model.Q, Model.Active, "Search buildings")' />
 <div class="table-wrap">
 <table class="table">

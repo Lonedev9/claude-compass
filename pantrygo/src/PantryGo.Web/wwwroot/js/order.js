@@ -57,11 +57,12 @@
         $('menu-grid').innerHTML = items.map(function (i) {
             var img = i.imageVersion
                 ? '<img src="/menu-images/' + i.id + '?v=' + i.imageVersion + '" alt="" loading="lazy">'
-                : '<span>No Image</span>';
+                : '<div class="no-img">No Image</div>';
+            // Same structure as the Power Pages Order Now card: 4:3 image box, then a bold centred label.
             return '<button type="button" class="menu-card" data-id="' + i.id + '">'
-                + '<div class="img">' + img + '</div>'
-                + '<div class="name">' + esc(i.name) + '</div>'
-                + (i.description ? '<div class="desc">' + esc(i.description) + '</div>' : '<div class="desc"></div>')
+                + '<div class="card-image-wrapper">' + img + '</div>'
+                + '<div class="card-label"><span class="name">' + esc(i.name) + '</span>'
+                + (i.description ? '<span class="desc">' + esc(i.description) + '</span>' : '') + '</div>'
                 + '</button>';
         }).join('');
     }

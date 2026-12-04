@@ -1,6 +1,6 @@
 @model PagedList<MenuItem>
 @{ ViewData["Title"] = "Menu Items"; }
-<div class="page-head"><h1>Menu Items</h1><div class="actions"><a class="btn" href="/Admin/MenuItems/Create">+ New Menu Item</a></div></div>
+<div class="page-head"><h1 class="list-title">Menu Item List</h1><div class="actions"><a class="btn" href="/Admin/MenuItems/Create">+ New Menu Item</a></div></div>
 <partial name="_ActiveFilter" model='(Model.Q, Model.Active, "Search items or categories")' />
 <div class="table-wrap">
 <table class="table">
