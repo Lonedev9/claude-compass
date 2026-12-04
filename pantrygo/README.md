@@ -16,6 +16,7 @@ This is an ASP.NET Core replacement for the PantryGo Power Pages site.
 Other documents:
 - [docs/SOURCE-INVENTORY.md](docs/SOURCE-INVENTORY.md): what the Power Pages export contains and how each part maps to this app.
 - [docs/OPERATIONS.md](docs/OPERATIONS.md): first administrator, users, backups and restore.
+- [docs/DATA-IMPORT.md](docs/DATA-IMPORT.md): the Dataverse export needed for the real buildings, rooms and menu, and how to import it.
 - [docs/DEPLOY-IIS.md](docs/DEPLOY-IIS.md): Windows Server / IIS deployment.
 - [docs/FINAL-REPORT.md](docs/FINAL-REPORT.md): what works, what was tested, gaps, and the information needed before go-live.
 - [docs/PROGRESS.md](docs/PROGRESS.md): build log and checkpoints.
@@ -49,6 +50,18 @@ dotnet run --project src/PantryGo.Web --launch-profile http
 
 Then open http://localhost:5294 and sign in with the account you created.
 
+The site follows the look of the Power Pages site: the green Msheireb Properties header and footer, list pages
+styled like the Power Pages entity lists, and the Order Now, Order Confirmation, Operator Dashboard and Pantry Config
+pages laid out like their Power Pages templates. Pages to try:
+
+| Page | URL |
+|---|---|
+| Staff home | http://localhost:5294/ |
+| A list page, e.g. Building List | http://localhost:5294/Admin/Buildings |
+| Operator dashboard for pantry 1 | http://localhost:5294/Order/operator-dashboard?PantryID=1 |
+| Pantry Config | http://localhost:5294/Order/Pantry-Config |
+| Customer ordering | open a room's QR page (below) and choose **Open order page** |
+
 To act as a customer, go to **Master → Rooms / Locations**, choose **Print QR** for a room, then choose **Open order page** under the code. A phone on the same network works if you start the site with `--urls http://0.0.0.0:5294`.
 
 Local data lives in `src/PantryGo.Web/App_Data/`: the database, Data Protection keys and backups. Git ignores this folder and it is never published.
@@ -60,7 +73,7 @@ cd pantrygo
 dotnet test
 ```
 
-There are 108 tests: unit tests for rules, service tests on real SQLite, HTTP integration tests through the full middleware pipeline, and CLI tests. See the final report for coverage.
+There are 125 tests: unit tests for rules, service tests on real SQLite, HTTP integration tests through the full middleware pipeline, Dataverse import tests (synthetic data) and CLI tests. See the final report for coverage.
 
 ## Command line
 
@@ -72,6 +85,7 @@ Run these against the deployed app with `PantryGo.Web.exe <command>`, or locally
 | `migrate` | Applies database migrations, then exits. |
 | `backup [--out <file.db>]` | Takes a consistent online copy of the database and runs `PRAGMA integrity_check` on it. |
 | `seed-demo --yes` | Adds sample data, only when the database has no master data. Not for production. |
+| `import-dataverse --source <data.zip\|data.xml\|folder> [--images <folder>] [--dry-run]` | Imports buildings, floors, pantries, rooms, seats and the menu (with photos) from a Dataverse export, keeping the Dataverse IDs. Backs up first, all-or-nothing, never touches accounts or orders. See [DATA-IMPORT.md](docs/DATA-IMPORT.md). |
 | `help` | Lists the commands. |
 
 ## Configuration
@@ -104,8 +118,8 @@ pantrygo/
     Services/             ordering, menu, modifier rules, status rules, QR, reports, time zone
     Data/                 EF Core context and migrations
     Domain/               entities and enums (keys match the Dataverse auto-numbers)
-    Infrastructure/       CLI commands, middleware (security headers, forced password change), demo data
-    Views/, wwwroot/      Razor views, CSS, JavaScript (no CDNs; strict Content-Security-Policy)
+    Infrastructure/       CLI commands, Dataverse import, middleware (security headers, forced password change), demo data
+    Views/, wwwroot/      Razor views, CSS, JavaScript, the MPD logo and self-hosted Inter/Poppins fonts (no CDNs; strict Content-Security-Policy)
     web.config            IIS settings (in-process hosting)
   tests/PantryGo.Tests/   xUnit tests
   docs/

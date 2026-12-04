@@ -117,7 +117,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserAc
             else if (entry.State == EntityState.Modified)
             {
                 entry.Entity.ModifiedAtUtc = now;
-                entry.Entity.ModifiedBy = user;
+                // Outside a web request (CLI import) keep a ModifiedBy the caller set explicitly.
+                if (user is not null || !entry.Property(e => e.ModifiedBy).IsModified) entry.Entity.ModifiedBy = user;
             }
         }
     }

@@ -13,7 +13,7 @@ namespace PantryGo.Web.Infrastructure;
 /// </summary>
 public static class CliCommands
 {
-    public static readonly string[] Names = ["create-admin", "migrate", "seed-demo", "backup", "help"];
+    public static readonly string[] Names = ["create-admin", "migrate", "seed-demo", "backup", "import-dataverse", "help"];
 
     public static bool IsCommand(string[] args) => args.Length > 0 && Names.Contains(args[0], StringComparer.OrdinalIgnoreCase);
 
@@ -38,6 +38,9 @@ public static class CliCommands
                 return await CreateAdminAsync(sp, options, input, output);
             case "backup":
                 return await BackupAsync(db, options, output);
+            case "import-dataverse":
+                await db.Database.MigrateAsync();
+                return await ImportDataverseAsync(sp, db, options, output);
             case "seed-demo":
                 await db.Database.MigrateAsync();
                 if (!options.ContainsKey("yes"))
@@ -61,6 +64,11 @@ public static class CliCommands
                           Writes a consistent copy of the live database (safe while the site is running).
                           Default: <data directory>/backups/pantrygo-<UTC timestamp>.db
                       seed-demo --yes  Adds sample data for local testing (only if the database is empty).
+                      import-dataverse --source <data.zip | data.xml | folder> [--images <folder>] [--dry-run]
+                          Imports buildings, floors, pantries, rooms, seats and the menu (categories, items,
+                          images, modifier groups, modifiers, links) from a Dataverse export, keeping the
+                          Dataverse auto-number IDs. Takes a backup first; all-or-nothing; never touches
+                          user accounts or orders. --dry-run validates and reports without writing.
                     """);
                 return command == "help" ? 0 : 1;
         }
@@ -162,6 +170,56 @@ public static class CliCommands
             output.WriteLine($"Backup written to {target} (integrity_check: {check}).");
             return check == "ok" ? 0 : 1;
         }
+    }
+
+    private static async Task<int> ImportDataverseAsync(IServiceProvider sp, AppDbContext db, Dictionary<string, string?> options, TextWriter output)
+    {
+        var source = options.GetValueOrDefault("source");
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            output.WriteLine("Missing --source <data.zip | data.xml | folder of .csv/.xlsx files>. See 'help'.");
+            return 1;
+        }
+        var images = options.GetValueOrDefault("images");
+        if (images is not null && !Directory.Exists(images)) { output.WriteLine($"Images folder not found: {images}"); return 1; }
+        var dryRun = options.ContainsKey("dry-run");
+
+        DvDataset ds;
+        try { ds = DataverseReader.Load(source); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Xml.XmlException or UnauthorizedAccessException)
+        {
+            output.WriteLine($"Could not read the export: {ex.Message}");
+            return 1;
+        }
+        foreach (var n in ds.SourceNotes) output.WriteLine("  source: " + n);
+        if (ds.Entities.Keys.All(k => k is "cr844_ordermaster" or "cr844_orderitemdetail" or "cr844_orderitemmodifier" || !DataverseReader.Tables.Any(t => t.Entity == k)))
+        {
+            output.WriteLine("The export contains no PantryGo master-data or menu rows. Nothing to import.");
+            return 1;
+        }
+
+        if (!dryRun)
+        {
+            output.WriteLine("Taking a backup before importing…");
+            if (await BackupAsync(db, new Dictionary<string, string?>(), output) != 0)
+            {
+                output.WriteLine("Backup failed; import cancelled.");
+                return 1;
+            }
+        }
+
+        var opts = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<PantryGo.Web.Services.PantryGoOptions>>().Value;
+        var report = await new DataverseImporter(db, opts.MaxImageBytes, DateTime.UtcNow).RunAsync(ds, images, commit: !dryRun);
+        foreach (var l in report.Lines) output.WriteLine("  " + l);
+        foreach (var w in report.Warnings) output.WriteLine("  warning: " + w);
+        foreach (var e in report.Errors) output.WriteLine("  ERROR: " + e);
+        if (report.Errors.Count > 0)
+        {
+            output.WriteLine($"{report.Errors.Count} error(s): nothing was written. Fix the export and run again.");
+            return 1;
+        }
+        output.WriteLine(dryRun ? "Dry run: the import would succeed. Nothing was written." : "Import complete.");
+        return 0;
     }
 
     private static string? ReadSecret(TextWriter output, string prompt)

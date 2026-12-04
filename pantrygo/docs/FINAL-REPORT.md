@@ -1,8 +1,8 @@
 # PantryGo ASP.NET Core replacement: final report
 
-Date: 2026-12-03. Branch `claude/bold-ride-43vnzk`.
+Date: 2026-12-03, updated 2026-12-04 (look and feel, Dataverse import). Branch `claude/bold-ride-43vnzk`.
 
-**Summary.** The replacement is implemented, builds without warnings, passes 108 automated tests, and
+**Summary.** The replacement is implemented, builds without warnings, passes 125 automated tests, and
 was exercised end to end in a real browser. It has **not** been deployed to Windows Server/IIS, not loaded
 with real data, and not reviewed by users. It is ready for a **staging trial**, not for production cut-over.
 The existing Power Pages application was not touched.
@@ -32,6 +32,19 @@ Each line was checked by automated tests (T), the HTTP smoke run (S) or the head
 - Users: create with a temporary password and forced change at first sign-in, reset password, change role, disable. The last administrator is protected. (T)
 - Consumption report (BRD), replacing the Power BI page: date range, pantry, include/exclude cancelled, most/least popular, never-ordered items listed as zero, CSV export with formula-injection protection. (T, S)
 
+**Look and feel (2026-12-04)**
+- Restyled after the exported Power Pages site: theme GREY colours and Arial, the white MPD logo, the green navbar and footer,
+  Power Pages-style list pages, and the Order Now, Order Confirmation, Operator Dashboard and Pantry Config pages laid out as
+  in their templates. It was compared side by side with the exported templates rendered locally (desktop and phone). Responsive layouts
+  and local sign-in are kept, and the CSP is unchanged (fonts self-hosted). Details in [SOURCE-INVENTORY.md §6](SOURCE-INVENTORY.md#6-look-and-feel-what-was-taken-from-the-export-2026-12-04). (B)
+
+**Data import**
+- `import-dataverse` loads buildings, floors, pantries, rooms, seats, menu categories, items, photos, modifier groups,
+  modifiers and item↔group links from a Configuration Migration Tool `data.zip` or per-table CSV/Excel files, keeping the
+  Dataverse IDs. It has a dry run, takes an automatic verified backup, runs all-or-nothing, and never touches accounts or orders. (T)
+- **Nothing was imported from the ZIP, because it contains no rows or images**, only table definitions and site files.
+  See [DATA-IMPORT.md](DATA-IMPORT.md) for the exact export to send.
+
 **Security and operations**
 - Local accounts only; **no registration page and no default account**. The first admin is created on the server with `create-admin`, which prompts for the password without echoing it and refuses if an admin already exists. (T)
 - Password policy (12+ characters, upper/lower/digit), lockout after 5 failures for 15 minutes, login rate limit, sessions invalidated on role change or disable. (T)
@@ -50,19 +63,21 @@ Each line was checked by automated tests (T), the HTTP smoke run (S) or the head
 | `OrderServiceTests` | 20 | Placement and snapshot, spoofed names, merging, seat validation (9 cases), all rejection paths write nothing, inactive room/pantry/category, limits, status changes and conflicts, customer cancel, today's view per pantry, token lookup |
 | `ReportServiceTests` | 1 | Sums, cancelled exclusion, zero rows, sorting, date range |
 | `WebTests` | 45 | Full app pipeline: anonymous order → confirmation → cancel, antiforgery on API and forms, anonymous → login/401 on every staff area and the hub, no registration, Staff allowed/denied matrix, Admin pages, status API, audit fields, image upload validation, local QR, CSV injection, lockout, forced password change, weak password, tablet account without email and unique emails, disabled user, last-admin protection |
-| `CliTests` | 3 | Real executable: `create-admin` policy, single-admin guard, `--additional`, hashed storage, `seed-demo` confirmation, `backup` integrity, `help` |
+| `ImportTests` | 16 | Synthetic CMT and Excel-style CSV exports: ID preservation, GUID/ID/name lookups, option labels and values, note and folder images, missing-ID items, idempotency and updates, rollback on any error, dry run, updating demo rows in place, file-name recognition, auto-number parsing |
+| `CliTests` | 4 | Real executable: `create-admin` policy, single-admin guard, `--additional`, hashed storage, `seed-demo` confirmation, `backup` integrity, `help`, `import-dataverse` dry run, backup first, accounts untouched |
 
-Command: `dotnet test` gives **108 passed, 0 failed** (about 11 s). Unit and service tests use real SQLite built from the
+Command: `dotnet test` gives **125 passed, 0 failed** (about 25 s). Unit and service tests use real SQLite built from the
 migrations, not an in-memory fake.
 
 The manual and scripted runs (scripts were kept outside the repository) were:
 - An HTTP smoke run of about 80 checks against the running app.
 - A headless-Chromium run: phone-sized customer ordering through the UI with the sweetener lock, push to a desktop dashboard, a status change through the UI, the confirmation state after the change, admin pages, and zero console/CSP errors.
-- Screenshots reviewed for the customer menu, item sheet, confirmation, dashboard, home and admin form.
+- Screenshots reviewed for the customer menu, item sheet, confirmation, dashboard, home and admin form, and on 2026-12-04
+  compared with the exported Power Pages templates rendered locally (Order Now, item popup, confirmation, dashboard, Pantry Config, list page, phone menu).
 
 **Not tested:** Windows Server/IIS hosting (the `win-x64` publish output was produced and inspected only); browsers other
 than Chromium, including real iOS Safari and Android devices; screen readers and a formal accessibility audit; load or
-soak testing; real Dataverse data; time zones other than those in the unit tests.
+soak testing; real Dataverse data (none was available, so the importer is tested with synthetic exports only); time zones other than those in the unit tests.
 
 ## 3. Deliberate differences from the Power Pages version
 
@@ -79,11 +94,11 @@ These follow the approved scope or fix defects found in the source. All are desc
 8. **QR codes are generated on this server.** The source sent every room URL to api.qrserver.com. The `?d=` format is unchanged.
 9. **Power BI home page** (not in the export) is replaced by a native consumption report and a staff home page with today's counts and top items.
 10. **The Confirmation status-label bug** (completed orders shown as "Unknown") is fixed. Location-type labels follow the schema option set.
-11. **UI modernized:** category chips, item descriptions, a quantity stepper, a bottom-sheet item dialog, a responsive layout and system fonts.
+11. **UI:** follows the Power Pages look (2026-12-04). It keeps a few additions: category chips (only with more than one category), item descriptions, a quantity stepper, the customer's location line, and a live indicator and Home button on the dashboard.
 
 ## 4. Gaps and open items
 
-1. **Data migration is not built.** The export contains schema only, with no rows. To carry over buildings, floors, pantries, rooms, seats, menu, images and (optionally) order history, a Dataverse data export is needed (CSV/Excel per table, plus menu-item note attachments for images). Integer keys deliberately match the Dataverse auto-number IDs, so room IDs, and therefore QR payloads, can be preserved. An import command can be written once a sample export is available.
+1. **The real data has not been imported, because it is not in the ZIP.** The import command is built and tested on synthetic data. It needs the Dataverse export described in [DATA-IMPORT.md](DATA-IMPORT.md). Once received: dry run, import, then compare counts and spot-check rooms and menus. Order history is not imported (decision pending).
 2. **Printed QR codes** from the Power Pages site encode the `*.powerappsportals.com` host. **Decision: reprint** all rooms from **Admin → QR Code Sheet** once `pantry.msheireb.com` is live, so the old codes stop working at cut-over.
 3. **Power BI report** is not in the export, so its exact content could not be reproduced. The native report covers the BRD's consumption requirement. Any other Power BI visuals need specifying.
 4. **IIS deployment is unverified** (see [DEPLOY-IIS.md](DEPLOY-IIS.md)). The DPAPI key protection, WebSockets and file permissions paths run only on Windows.
@@ -101,7 +116,7 @@ Decisions received on 2026-12-03 are applied in the code and documents.
 | 1 | Public host name | **Decided:** `pantry.msheireb.com`, set as `PublicBaseUrl` in [`deploy/appsettings.Production.json`](../deploy/appsettings.Production.json). TLS certificate for it still to be provided. |
 | 2 | Business time zone | **Decided:** UTC+3, i.e. `Arab Standard Time` (Qatar, no daylight saving). Covered by a test. |
 | 3 | Old QR codes | **Decided: reprint** all rooms from **Admin → QR Code Sheet** after go-live. No change to the Power Pages site is needed. |
-| 4 | Data | **Decided:** migrate from a Dataverse data export. **The export itself is still needed** (see below). Open question: include order history, or start with an empty order log? |
+| 4 | Data | **Decided:** migrate from a Dataverse data export. The importer is ready. **The export itself is still needed:** see [DATA-IMPORT.md](DATA-IMPORT.md). Open question: include order history, or start with an empty order log? |
 | 5 | Accounts | **Decided:** Admins `dinup`, `sami`, `hanees`, `rijil` and a shared `admin`, plus one Staff login per pantry tablet. Email is now optional, so tablet accounts need none. See [OPERATIONS.md §2](OPERATIONS.md#2-users-and-roles). |
 | 6 | Backup destination, retention, monitoring | **Not decided yet.** Local backups in `D:\PantryGoData\backups` work until then. |
 | 7 | Reverse proxy or load balancer in front of IIS | **Not decided yet.** Leave `KnownProxies` empty if IIS faces clients directly. |
@@ -111,14 +126,14 @@ Decisions received on 2026-12-03 are applied in the code and documents.
 
 **What the Dataverse export should contain.** The preferred source is the Configuration Migration Tool: a `data.zip` export of
 the PantryGo tables (`cr844_*`: building, floor, pantry, room, seat, menu category, menu item, modifier group, modifier,
-menu item–modifier group link, and optionally order master / order item detail / order item modifier) **plus the notes
-(annotation) attached to menu items**, which hold the images. A CSV/Excel export per table also works if it includes the
-auto-number ID columns and the lookup columns. With a sample, the import command can be written and tested.
+menu item–modifier group link) **plus the notes (annotation) attached to menu items**, which hold the images. A CSV/Excel
+export per table also works if it includes the auto-number ID columns and the lookup columns, with photos supplied as files.
+Step-by-step instructions: [DATA-IMPORT.md](DATA-IMPORT.md).
 
 ## 6. Suggested path to go-live
 
 1. Deploy to a **staging** IIS server ([DEPLOY-IIS.md](DEPLOY-IIS.md)) and run its smoke test.
-2. Write and run the data import from a Dataverse export, then compare counts and spot-check rooms and menus.
+2. Run `import-dataverse` (dry run first) on the Dataverse export, then compare counts and spot-check rooms and menus.
 3. Hold user acceptance testing with pantry staff on the real tablets and customers on real phones.
 4. Take a backup and test a restore ([OPERATIONS.md](OPERATIONS.md)).
 5. Cut over: reprint and replace the QR codes, and keep the Power Pages site read-only for a fallback period.

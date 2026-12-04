@@ -154,12 +154,40 @@ Status formula (`cr844_ordermaster-FormulaDefinitions.yaml`): 1 New, 2 InProgres
 ## 5. What the export does NOT contain
 
 1. The **Power BI** report and dataset behind the Home page.
-2. **Any data rows**: no buildings, rooms, menu items or historic orders. Migration needs a
-   separate Dataverse data export (see the final report).
-3. Menu **images** (stored as notes in Dataverse, i.e. data, not schema).
+2. **Any data rows**: no buildings, rooms, menu categories, drinks, modifier groups, modifiers or historic orders
+   (checked 2026-12-04: no `data.xml`, no row data in `customizations.xml`, no notes). The importer
+   (`import-dataverse`) needs a separate Dataverse data export. See [DATA-IMPORT.md](DATA-IMPORT.md).
+3. Menu **images** (stored as notes in Dataverse, i.e. data, not schema). The only images in the export are site
+   web files: `MPD-logo-white.png` (used), plus the Power Pages stock `Cat-PC.png` and the default `Logo-sm-64.png` (not used).
 4. Server-side **plug-ins**, business rules or classic workflows. None are present apart from
    the calculated columns and the one cloud flow.
 5. Any **real-time** notification mechanism. The BRD asks for one, and the export only polls.
 6. Any **consumption report** definition apart from the external Power BI link.
 7. Inventory or stock management. This is absent, so it is not built.
 8. Connection references and credentials for the flow (intentionally not exported).
+
+## 6. Look and feel: what was taken from the export (2026-12-04)
+
+The source pages were rendered from the exported templates in a local harness (Liquid templates, the exported CSS,
+mock data) and screenshotted next to the new app. The visual reference used:
+
+| Source component | Used for |
+|---|---|
+| Web file `GREY (1)` (theme SCSS) and `theme.css` | Colours: #335940 green (header, footer, buttons, links), #E2D7B5 beige, #605E5C, #323130. Arial typography. `button1` (filled green, radius 2, black on hover) and `button2` (outline). |
+| Web file `MPD-logo-white.png` | Logo in the staff navbar and the green band on customer and dashboard pages (`wwwroot/img`). |
+| Web template **Header** and the **Mobile Header** snippet | Staff navbar: green, logo + "PantryGo" (Arial 20, white), menu on the right, collapsing below 1200 px (`navbar-expand-xl`). The Order Now / Confirmation / Dashboard / Pantry Config pages get only the green logo band (Order Now: logo without title). |
+| Web link set **Default** | Menu: Home · Master (Building, Floor, Pantry, Room-Location) · Menu (Menu Category, Menu Item, Modifier Group, Modifier, Menu Item Modifier Group) · Order (Order Details). The new app adds Seat-Location, Operator Dashboard, and an Admin menu (report, Pantry Config, QR codes, users) plus the user menu, because those pages need sign-in. |
+| Web template **Footer** and the **Footer** snippet | Green footer "Copyright © {year}. All rights reserved." (on Order Now, the thin green strip variant; none on Confirmation or Dashboard). |
+| Entity list pages (Building, Floor, …) | "X List" heading in bold green, table with a 2 px green border, green header row and soft green shadow, centred **Close** button. |
+| **Order Now** template (v17) CSS | Beige "Scan…Order…Refresh" bar (Poppins), Inter font, 2-column cards (1 column edge to edge on phones), 16 px radius, 4:3 image box with "No Image" placeholder, bold names, bottom-sheet item dialog with grey option rows, grey-until-valid green "Add to Order" / "Place Order", cart panel. |
+| **Order Confirmation** template (v2.7) CSS | Beige "Order Confirmation" bar, green rounded card (✅, "Order Placed!", order number, status pill), countdown card, "🛒 Your Order" card with green quantity pills, red-outline **Cancel Order** and green **Close**. |
+| **Operator Dashboard** template (v6) CSS | Beige toolbar (title, pantry, date, Fullscreen, auto-refresh countdown, Refresh), yellow/blue/green column headers with counts, the card layout (location grid of grey boxes, items with blue modifier pills, status select and full-width **Update Status**, disabled "✅ Order Completed"). |
+| **Pantry Config** template CSS | Centred 520 px column: green header card, yellow instructions card, Select Pantry dropdown, URL box with ⚙️ Configure / 📋 Copy URL / 🚀 Dashboard. |
+
+Fonts: the source loads Inter and Poppins from Google Fonts. Here they are self-hosted (`wwwroot/lib/fonts`, SIL Open
+Font License, licence files alongside) so the strict Content-Security-Policy and closed-network operation are kept.
+
+Deliberate differences kept: the customer's location line under "Scan…Order…Refresh" (the source hides it), category chips
+when there is more than one category, quantity +/− in the cart, the live-update indicator and a **Home** button on
+the dashboard and Pantry Config, a **Configured Pantries** list with **Release** on Pantry Config, and a staff home page
+in place of the Power BI embed, which is not in the export.

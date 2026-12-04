@@ -90,6 +90,42 @@ public sealed class CliTests : IDisposable
         Assert.Contains("backup", output);
     }
 
+    [Fact]
+    public async Task Import_dataverse_backs_up_first_and_leaves_accounts_alone()
+    {
+        var admin = await Run("Str0ngPassword123\nStr0ngPassword123\n", "create-admin", "--username", "boss", "--password-stdin");
+        Assert.True(admin.Code == 0, admin.Output);
+        // SYNTHETIC test rows in the Configuration Migration Tool layout (not real menu data).
+        var src = Path.Combine(_dir, "src");
+        Directory.CreateDirectory(src);
+        File.WriteAllText(Path.Combine(src, "data.xml"), """
+            <entities><entity name="cr844_menucategory"><records>
+              <record id="6f1c2a52-0000-4000-8000-000000000001"><field name="cr844_menucategory" value="Synthetic Category" /><field name="cr844_menucategory_id" value="0004" /><field name="cr844_isactive" value="True" /></record>
+            </records></entity></entities>
+            """);
+
+        var dry = await Run("", "import-dataverse", "--source", src, "--dry-run");
+        Assert.True(dry.Code == 0, dry.Output);
+        Assert.Contains("Nothing was written", dry.Output);
+        Assert.False(Directory.Exists(Path.Combine(_dir, "backups")));
+
+        var real = await Run("", "import-dataverse", "--source", src);
+        Assert.True(real.Code == 0, real.Output);
+        Assert.Contains("integrity_check: ok", real.Output);
+        Assert.Single(Directory.GetFiles(Path.Combine(_dir, "backups"), "*.db"));
+
+        await using var db = new SqliteConnection($"Data Source={Path.Combine(_dir, "pantrygo.db")};Mode=ReadOnly;Pooling=False");
+        await db.OpenAsync();
+        var cmd = db.CreateCommand();
+        cmd.CommandText = "select Name from MenuCategories where Id = 4";
+        Assert.Equal("Synthetic Category", await cmd.ExecuteScalarAsync());
+        cmd.CommandText = "select count(*) from AspNetUsers where UserName = 'boss'";
+        Assert.Equal(1L, await cmd.ExecuteScalarAsync());
+
+        var missing = await Run("", "import-dataverse");
+        Assert.NotEqual(0, missing.Code);
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

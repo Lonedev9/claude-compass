@@ -20,11 +20,19 @@ Each entry is a checkpoint, and each has a matching git commit on branch `claude
       account plan (4 named admins + shared `admin` + one Staff login per pantry; email now optional),
       `deploy/appsettings.Production.json` added.
 
+## 2026-12-04
+- [x] Rendered the exported Power Pages templates in a local harness and took reference screenshots.
+- [x] Restyled to match: theme GREY colours, Arial, MPD logo, green navbar/footer, Power Pages list style, and
+      Order Now / Confirmation / Dashboard / Pantry Config per their templates. Inter and Poppins self-hosted (OFL). Commit "Restyle…".
+- [x] Confirmed the ZIP has **no** menu or master-data rows and no notes (images), so nothing could be imported from it.
+- [x] `import-dataverse` CLI: CMT data.zip/data.xml or per-table CSV/XLSX, keeps Dataverse IDs, note images or an
+      images folder, dry run, automatic backup, one transaction, accounts and orders untouched. Docs in `docs/DATA-IMPORT.md`.
+- [x] Tests: 125 passing (17 new import tests with synthetic data). Browser flow re-run: ordering, sweetener rule, push to dashboard, status change, zero CSP errors.
+
 ## Next (requires decisions or access; see FINAL-REPORT §5)
-- [ ] Receive a Dataverse data export, then write and test the import command (decide on order history).
+- [ ] Receive the Dataverse data export (see DATA-IMPORT.md), dry-run it, then import (decide on order history).
 - [ ] Decide the backup destination and whether a proxy sits in front of IIS.
 - [ ] Staging deployment on Windows Server/IIS.
-- [ ] Data import from a Dataverse data export.
 - [ ] User acceptance testing on real phones and tablets.
 
 ## How to resume
