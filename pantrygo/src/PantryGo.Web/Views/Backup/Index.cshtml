@@ -10,16 +10,25 @@
 <div class="grid-2">
     <div class="card">
         <h2>Download a backup</h2>
-        <p class="muted small">A ZIP containing a consistent copy of the whole database (made with SQLite's online backup, safe while the site is in use) and a manifest with a checksum.
-            It includes user accounts and password hashes, locations, the menu and menu images, branded QR images, orders and settings, so store it securely.</p>
-        <p class="muted small"><b>Not included:</b> the Data Protection keys (<code>keys</code> folder) and configuration files such as <code>appsettings.Production.json</code>.
+        <p class="muted small">A <b>logical backup</b>: a ZIP with every PantryGo table exported as JSON from one consistent read of the SQL Server database (safe while the site is in use),
+            and a manifest with row counts and a checksum per table. It is not a SQL Server <code>.bak</code> file. It includes user accounts and password hashes, locations, the menu and menu images, branded QR images, orders and settings, so store it securely.</p>
+        <p class="muted small"><b>Not included:</b> the Data Protection keys (stored in the database's <code>DataProtectionKeys</code> table, which a restore never replaces), the database schema
+            (it is created by the application's migrations), and configuration files such as <code>appsettings.Secrets.json</code>.
             Restoring on this server keeps everyone signed in. Restoring on a new server (without the old keys) signs everyone out and old links in open forms stop working; nobody loses data.</p>
         <div class="actions"><a class="btn" href="/Admin/Backup/Download">⬇ Download backup (.zip)</a></div>
     </div>
     <div class="card form">
         <h2>Restore from a backup</h2>
-        <p class="muted small">Upload a ZIP downloaded from this page. It is checked first (structure, checksum, database integrity, version compatibility) and you will see what will be replaced
-            before you confirm. Up to @Model.MaxUploadMegabytes MB.</p>
+        <p class="muted small">Upload a ZIP downloaded from this page. It is checked first (structure, checksums, every row against the current schema, references between tables, version compatibility) and you will see what will be replaced
+            before you confirm. Up to @Model.MaxUploadMegabytes MB.
+            ZIPs made by the earlier SQLite version of PantryGo are accepted too.</p>
+        @if (Model.Capabilities is { CanRestore: false } c)
+        {
+            <p class="alert alert-warn" id="restore-blocked">Restore is not possible on this server:
+                @if (!c.DataFolderWritable) { <text>the data folder is not writable by the site. </text> }
+                @if (c.MissingRestorePermissions.Count > 0) { <text>the database user lacks @string.Join(", ", c.MissingRestorePermissions.Take(4))@(c.MissingRestorePermissions.Count > 4 ? ", …" : "") (restore needs db_owner, or SELECT/INSERT/DELETE plus ALTER on the tables). </text> }
+                A backup can still be checked here.</p>
+        }
         <form method="post" asp-antiforgery="true" enctype="multipart/form-data" action="/Admin/Backup/Upload">
             <div class="field"><label for="backup">Backup file (.zip)</label><input id="backup" name="backup" type="file" accept=".zip,application/zip" required /></div>
             <div class="actions"><button class="btn" type="submit">Check backup</button></div>
@@ -27,8 +36,16 @@
     </div>
 </div>
 
+@if (Model.CapabilityError is not null) { <p class="alert alert-warn">Database permissions could not be checked: @Model.CapabilityError</p> }
+<div class="card mt" id="sql-backups">
+    <h2>Full SQL Server backups</h2>
+    <p class="muted small">This page does not make or restore SQL Server <code>.bak</code> backups: on shared hosting the database server writes those files on its own disk, where this site cannot read them.
+        Use your hosting control panel's database backup and restore tools for full database backups, and keep the logical backups from this page as well.
+        @if (Model.Capabilities is { } k) { <text>Current database user: @(k.IsDbOwner ? "db_owner" : "not db_owner") · BACKUP DATABASE permission: @(k.CanBackupDatabase ? "yes" : "no") · consistent reads: @(k.SnapshotIsolation ? "snapshot" : "serializable (briefly blocks writers)").</text> }</p>
+</div>
+
 <h2>Backups on the server</h2>
-<p class="muted small">A copy of the current database is saved here automatically before every restore (<code>pre-restore-…</code>), so a restore can be undone. Backups made with the
+<p class="muted small">Logical backups in the site's <code>App_Data/backups</code> folder. A copy of the current data is saved here automatically before every restore (<code>pre-restore-…</code>), so a restore can be undone. Backups made with the
     <code>backup</code> command also appear here. They are kept until someone deletes them from the server's <code>backups</code> folder.</p>
 <div class="table-wrap"><table class="table" id="server-backups">
     <thead><tr><th>File</th><th>Saved (UTC)</th><th>Size</th><th></th></tr></thead>

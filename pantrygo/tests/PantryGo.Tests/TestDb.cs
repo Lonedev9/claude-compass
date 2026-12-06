@@ -1,4 +1,3 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -22,23 +21,21 @@ public sealed class FakeNotifier : IOrderNotifier
 }
 
 /// <summary>
-/// A private in-memory SQLite database built from the real migrations and the demo data set.
-/// Uses SQLite (not the EF in-memory provider) so constraints, collation and ExecuteUpdate behave as in production.
+/// A private SQL Server database (created on the server named by PANTRYGO_TEST_SQLSERVER and dropped afterwards), built
+/// from the real migrations and the demo data set, so constraints, collation and ExecuteUpdate behave as in production.
 /// </summary>
 public sealed class TestDb : IAsyncDisposable
 {
-    private readonly SqliteConnection _connection;
+    public string ConnectionString { get; }
     public PantryGoOptions Options { get; } = new() { TimeZone = "UTC" };
     public FakeTimeProvider Clock { get; } = new(new DateTimeOffset(2026, 12, 3, 9, 0, 0, TimeSpan.Zero));
     public FakeNotifier Notifier { get; } = new();
 
-    private TestDb(SqliteConnection connection) => _connection = connection;
+    private TestDb(string cs) => ConnectionString = cs;
 
     public static async Task<TestDb> CreateAsync(bool seed = true)
     {
-        var connection = new SqliteConnection("Data Source=:memory:");
-        await connection.OpenAsync();
-        var t = new TestDb(connection);
+        var t = new TestDb(TestSql.NewDatabase("db"));
         await using var db = t.NewContext();
         await db.Database.MigrateAsync();
         if (seed) await DemoData.SeedAsync(db);
@@ -46,7 +43,7 @@ public sealed class TestDb : IAsyncDisposable
     }
 
     public AppDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<AppDbContext>().UseSqlite(_connection).Options);
+        new(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(ConnectionString, s => s.UseCompatibilityLevel(DbSettings.DefaultCompatibilityLevel)).Options);
 
     public TimeService Time => new(Microsoft.Extensions.Options.Options.Create(Options), Clock);
 
@@ -70,5 +67,5 @@ public sealed class TestDb : IAsyncDisposable
     public static string D(int roomId, string roomLabel = "x") =>
         QrPayload.Encode([new("RoomID", roomId.ToString()), new("Room", roomLabel)]);
 
-    public async ValueTask DisposeAsync() => await _connection.DisposeAsync();
+    public async ValueTask DisposeAsync() => await TestSql.DropAsync(ConnectionString);
 }

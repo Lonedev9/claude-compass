@@ -461,7 +461,7 @@ public sealed class DataverseImporter(AppDbContext db, int maxImageBytes, DateTi
                 else same++;
             }
         }
-        if (report.Errors.Count == 0) await db.SaveChangesAsync(ct);
+        if (report.Errors.Count == 0) await SqlIdentity.SaveAsync(db, typeof(T), explicitIds: ins > 0, ct);
         report.Counts[entity] = (ins, upd, same, skip);
         report.Lines.Add($"{entity,-30} {rows.Count,4} row(s): {ins} new, {upd} updated, {same} unchanged, {skip} skipped");
     }

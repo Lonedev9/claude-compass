@@ -2,7 +2,6 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using PantryGo.Web.Data;
 using PantryGo.Web.Domain;
@@ -10,6 +9,7 @@ using PantryGo.Web.Infrastructure;
 using PantryGo.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+SecretsConfiguration.Add(builder.Configuration, builder.Environment);
 var isCli = CliCommands.IsCommand(args);
 if (isCli)
 {
@@ -27,28 +27,24 @@ if (isCli)
 var dataDir = builder.Configuration["PantryGo:DataDirectory"] is { Length: > 0 } configuredDir
     ? Path.GetFullPath(configuredDir, builder.Environment.ContentRootPath)
     : Path.Combine(builder.Environment.ContentRootPath, "App_Data");
-Directory.CreateDirectory(dataDir);
+// The data folder holds short-lived uploads, server-side backups and startup diagnostics. It may not be writable on
+// shared hosting until permissions are granted; the site still starts and the features that need it say so.
+try { Directory.CreateDirectory(dataDir); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
 builder.Services.Configure<PantryGoOptions>(builder.Configuration.GetSection(PantryGoOptions.Section));
 
-// ---- Data -------------------------------------------------------------------------------
-var connectionString = builder.Configuration.GetConnectionString("PantryGo");
-if (string.IsNullOrWhiteSpace(connectionString))
-{
-    connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(dataDir, "pantrygo.db") }.ToString();
-}
-else
-{
-    // Relative "Data Source" paths are resolved against the data directory, not the process working directory
-    // (which is the IIS worker's system folder when hosted in IIS).
-    var csb = new SqliteConnectionStringBuilder(connectionString);
-    if (!string.IsNullOrEmpty(csb.DataSource) && csb.DataSource != ":memory:" && !Path.IsPathRooted(csb.DataSource))
-        csb.DataSource = Path.Combine(dataDir, csb.DataSource);
-    connectionString = csb.ToString();
-}
+// ---- Data: SQL Server -------------------------------------------------------------------
+// The connection string comes from configuration that is never committed: appsettings.Secrets.json (git-ignored, not
+// published), the file named by PANTRYGO_SECRETS_FILE, user secrets in Development, or ConnectionStrings__PantryGo.
+var connectionString = builder.Configuration.GetConnectionString(DbSettings.ConnectionStringName);
+var connectionProblem = DbSettings.Problem(connectionString);
+var compatibilityLevel = builder.Configuration.GetValue("PantryGo:SqlCompatibilityLevel", DbSettings.DefaultCompatibilityLevel);
+builder.Services.AddSingleton<DatabaseStatus>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserAccessor, HttpCurrentUserAccessor>();
-builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite(connectionString));
+builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlServer(
+    connectionProblem is null ? connectionString : "Server=.;Database=unconfigured", // placeholder: the site answers 503 before any query
+    sql => sql.UseCompatibilityLevel(compatibilityLevel).CommandTimeout(60)));
 
 // ---- Identity: local accounts only, no self-registration ---------------------------------
 builder.Services
@@ -91,11 +87,25 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy(Policies.StaffOrAdmin, p => p.RequireAuthenticatedUser().RequireRole(Roles.Staff, Roles.Admin))
     .AddPolicy(Policies.AdminOnly, p => p.RequireAuthenticatedUser().RequireRole(Roles.Admin));
 
-// ---- Data protection keys must survive app-pool recycles under IIS -----------------------
-var dpBuilder = builder.Services.AddDataProtection()
-    .SetApplicationName("PantryGo")
-    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys")));
-if (OperatingSystem.IsWindows()) dpBuilder.ProtectKeysWithDpapi();
+// ---- Data protection keys (sign-in cookies, form tokens) must survive recycles and redeployments ----
+// Default: stored in the SQL Server database, so nothing has to be writable on the web server and a new server keeps
+// sessions valid. Optionally encrypted at rest with a certificate (PantryGo:DataProtection:CertificatePath/Password).
+var dpBuilder = builder.Services.AddDataProtection().SetApplicationName("PantryGo");
+if (string.Equals(builder.Configuration["PantryGo:DataProtection:KeyStore"], "FileSystem", StringComparison.OrdinalIgnoreCase))
+{
+    dpBuilder.PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys")));
+    if (OperatingSystem.IsWindows()) dpBuilder.ProtectKeysWithDpapi();
+}
+else
+{
+    dpBuilder.PersistKeysToDbContext<AppDbContext>();
+}
+if (builder.Configuration["PantryGo:DataProtection:CertificatePath"] is { Length: > 0 } certPath)
+{
+    var certFile = Path.GetFullPath(certPath, builder.Environment.ContentRootPath);
+    dpBuilder.ProtectKeysWithCertificate(System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12FromFile(
+        certFile, builder.Configuration["PantryGo:DataProtection:CertificatePassword"]));
+}
 
 // ---- MVC, antiforgery, SignalR, rate limits ---------------------------------------------
 builder.Services.AddControllersWithViews(o =>
@@ -161,21 +171,9 @@ if (isCli)
     return await CliCommands.RunAsync(app, args, Console.In, Console.Out);
 }
 
-// Apply migrations and make sure the roles exist (no users are created automatically).
-if (app.Configuration.GetValue("PantryGo:AutoMigrate", true))
-{
-    await using var scope = app.Services.CreateAsyncScope();
-    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await db.Database.MigrateAsync();
-    await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
-    var sqliteVersion = await db.Database.SqlQueryRaw<string>("select sqlite_version() as Value").SingleAsync();
-    app.Logger.LogInformation("Database ready (SQLite {SqliteVersion}).", sqliteVersion);
-    await RoleSeeder.EnsureRolesAsync(scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>());
-    if (!(await scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().GetUsersInRoleAsync(Roles.Admin)).Any())
-    {
-        app.Logger.LogWarning("No administrator account exists yet. Run 'PantryGo.Web create-admin --username <name> --email <email>' on the server.");
-    }
-}
+// Apply migrations and make sure the roles exist (no users are created automatically). Failures do not crash the
+// process: the site answers 503 with a pointer to App_Data/logs/startup-error.txt (see DatabaseStartup).
+await DatabaseStartup.InitializeAsync(app, connectionProblem, app.Services.GetRequiredService<AppPaths>());
 
 if (knownProxies.Length > 0) app.UseForwardedHeaders();
 if (!app.Environment.IsDevelopment())
@@ -185,6 +183,7 @@ if (!app.Environment.IsDevelopment())
 }
 app.UseStatusCodePagesWithReExecute("/Error/{0}");
 app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseMiddleware<DatabaseUnavailableMiddleware>();
 app.UseMiddleware<MaintenanceMiddleware>();
 // Backup uploads for a restore may exceed the server's default 30 MB request limit; raise it for that one endpoint only.
 app.Use((ctx, next) =>
@@ -203,6 +202,9 @@ app.UseAuthorization();
 app.UseMiddleware<MustChangePasswordMiddleware>();
 
 app.MapHub<OrdersHub>("/hubs/orders");
+// Anonymous health probe for the host or an uptime monitor: no details, just whether the database answers.
+app.MapGet("/healthz", async (DatabaseStatus status, AppDbContext db, CancellationToken ct) =>
+    status.Ready && await db.Database.CanConnectAsync(ct) ? Results.Text("ok") : Results.Text("unavailable", statusCode: 503));
 app.MapControllers();
 app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}").WithStaticAssets();
 

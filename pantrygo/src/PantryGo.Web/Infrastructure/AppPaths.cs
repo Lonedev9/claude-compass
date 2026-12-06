@@ -9,10 +9,25 @@ public sealed class AppPaths(string dataDirectory)
 
     private static string Ensure(string dir) { Directory.CreateDirectory(dir); return dir; }
 
+    /// <summary>True when files can be created in the data folder (needed for uploads to restore and server-side backups).</summary>
+    public bool IsWritable()
+    {
+        try
+        {
+            var probe = Path.Combine(Staging, $".probe-{NewToken()}");
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     /// <summary>Deletes staged files older than <paramref name="maxAge"/>. Best effort.</summary>
     public void CleanStaging(TimeSpan maxAge)
     {
-        foreach (var f in Directory.EnumerateFiles(Staging))
+        string[] files;
+        try { files = Directory.GetFiles(Staging); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        foreach (var f in files)
         {
             try { if (File.GetLastWriteTimeUtc(f) < DateTime.UtcNow - maxAge) File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }

@@ -13,7 +13,7 @@ namespace PantryGo.Web.Infrastructure;
 /// </summary>
 public static class CliCommands
 {
-    public static readonly string[] Names = ["create-admin", "migrate", "seed-demo", "backup", "restore", "import-dataverse", "help"];
+    public static readonly string[] Names = ["create-admin", "create-admin-script", "migrate", "check-db", "seed-demo", "backup", "restore", "transfer-sqlite", "import-dataverse", "help"];
 
     public static bool IsCommand(string[] args) => args.Length > 0 && Names.Contains(args[0], StringComparer.OrdinalIgnoreCase);
 
@@ -24,24 +24,34 @@ public static class CliCommands
         await using var scope = app.Services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var db = sp.GetRequiredService<AppDbContext>();
-        if (command != "help")
-            output.WriteLine($"Database: {new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(db.Database.GetConnectionString()).DataSource}");
+        if (command is not ("help" or "create-admin-script"))
+        {
+            var cs = app.Configuration.GetConnectionString(DbSettings.ConnectionStringName);
+            if (DbSettings.Problem(cs) is { } problem) { output.WriteLine(problem); return 1; }
+            output.WriteLine($"Database: {DbSettings.Describe(cs)}");
+        }
 
         switch (command)
         {
             case "migrate":
                 await db.Database.MigrateAsync();
-                output.WriteLine("Database is up to date.");
+                await RoleSeeder.EnsureRolesAsync(sp.GetRequiredService<RoleManager<IdentityRole>>());
+                output.WriteLine("Database is up to date (schema and roles).");
                 return 0;
             case "create-admin":
                 await db.Database.MigrateAsync();
                 return await CreateAdminAsync(sp, options, input, output);
+            case "create-admin-script":
+                return await CreateAdminScriptAsync(sp, options, input, output);
+            case "check-db":
+                return await CheckDbAsync(sp, db, output);
             case "backup":
-                if (options.GetValueOrDefault("out") is { } o && o.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                    return await BackupZipAsync(sp, o, output);
-                return await BackupAsync(db, options, output);
+                return await BackupAsync(sp, options, output);
             case "restore":
                 return await RestoreAsync(sp, options, output);
+            case "transfer-sqlite":
+                await db.Database.MigrateAsync();
+                return await TransferSqliteAsync(sp, options, output);
             case "import-dataverse":
                 await db.Database.MigrateAsync();
                 return await ImportDataverseAsync(sp, db, options, output);
@@ -59,19 +69,29 @@ public static class CliCommands
             default:
                 output.WriteLine("""
                     Commands:
+                      Run them on your own computer with ConnectionStrings__PantryGo (or appsettings.Secrets.json)
+                      pointing at the target SQL Server database; no command is needed on the web server.
+
                       create-admin --username <name> [--email <email>] [--display-name <name>] [--password-stdin]
                           Creates an Administrator account. The password is prompted for (not echoed),
                           or read from the first line of standard input with --password-stdin.
                           Refuses if an administrator already exists unless --additional is given.
+                      create-admin-script --username <name> [--email <email>] [--additional] --out <file.sql>
+                          For when the database cannot be reached from your computer: writes a T-SQL script
+                          (password hash only, never the password) to run once in the host's SQL tool.
                       migrate        Applies database migrations and exits.
-                      backup [--out <file.db>]
-                          Writes a consistent copy of the live database (safe while the site is running).
-                          Default: <data directory>/backups/pantrygo-<UTC timestamp>.db
-                          With --out <file.zip> it writes the same ZIP as Admin > Backup & Restore > Download.
+                      check-db       Shows the SQL Server version, collation, pending migrations and which
+                          features this database user's permissions allow (restore, schema changes).
+                      backup [--out <file.zip>]
+                          Writes a logical backup ZIP (all tables, consistent, with checksums).
+                          Default: <data directory>/backups/pantrygo-<UTC timestamp>.zip
                       restore --file <backup.zip | name of a file in the backups folder> [--yes]
-                          Offline restore: STOP THE SITE (app pool) FIRST. Validates the backup, shows what will
-                          be replaced, saves the current database as backups/pre-restore-<timestamp>.db, restores,
-                          applies migrations and rolls back automatically on failure. Needs --yes to proceed.
+                          Validates the backup and shows what will be replaced; with --yes saves
+                          backups/pre-restore-<timestamp>.zip and replaces all data in one transaction.
+                      transfer-sqlite --source <pantrygo.db | SQLite backup .zip> [--include-orders] [--yes]
+                          Copies data from the earlier SQLite version (accounts and password hashes, locations,
+                          menu and images, branded QR images; orders with --include-orders) into an EMPTY
+                          SQL Server database, keeping all IDs. Without --yes it only validates.
                       seed-demo --yes  Adds sample data for local testing (only if the database is empty).
                       import-dataverse --source <data.zip | data.xml | folder> [--images <folder>] [--dry-run]
                           Imports buildings, floors, pantries, rooms, seats and the menu (categories, items,
@@ -151,35 +171,62 @@ public static class CliCommands
         return 0;
     }
 
-    private static async Task<int> BackupAsync(AppDbContext db, Dictionary<string, string?> options, TextWriter output)
+    private static async Task<int> CheckDbAsync(IServiceProvider sp, AppDbContext db, TextWriter output)
     {
-        var source = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(db.Database.GetConnectionString()).DataSource;
+        if (!await db.Database.CanConnectAsync())
+        {
+            output.WriteLine("Cannot connect. Check the server name, database name, user and password, and that the host allows remote connections.");
+            return 1;
+        }
+        var facts = await db.Database.SqlQueryRaw<DatabaseStartup.ServerFacts>(
+            "SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128)) AS Version, CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128)) AS Collation, " +
+            "CAST(compatibility_level AS int) AS CompatibilityLevel FROM sys.databases WHERE name = DB_NAME()").SingleAsync();
+        output.WriteLine($"SQL Server {facts.Version}; database collation {facts.Collation}; compatibility level {facts.CompatibilityLevel}" +
+            (facts.CompatibilityLevel < DbSettings.DefaultCompatibilityLevel ? " (below 130: set PantryGo:SqlCompatibilityLevel to it)" : ""));
+        var pending = (await db.Database.GetPendingMigrationsAsync()).ToList();
+        output.WriteLine(pending.Count == 0 ? "Schema: up to date." : $"Schema: {pending.Count} migration(s) pending ({string.Join(", ", pending)}); run 'migrate' or start the site.");
+        var svc = sp.GetRequiredService<PantryGo.Web.Services.BackupService>();
+        if (pending.Count == 0)
+        {
+            var caps = await svc.CapabilitiesAsync();
+            output.WriteLine($"db_owner: {Yn(caps.IsDbOwner)}; can change schema (migrations): {Yn(caps.CanAlterSchema)}");
+            output.WriteLine("In-app restore and transfer-sqlite (keep IDs): " + (caps.MissingRestorePermissions.Count == 0 ? "allowed" : "NOT allowed, missing " + string.Join(", ", caps.MissingRestorePermissions.Take(5))));
+            output.WriteLine($"BACKUP DATABASE permission: {Yn(caps.CanBackupDatabase)} (.bak files are written on the SQL Server machine; use the host's control panel to create and download them)");
+            output.WriteLine($"Snapshot isolation (non-blocking backups): {Yn(caps.SnapshotIsolation)}");
+            var counts = await svc.CurrentCountsAsync();
+            output.WriteLine("Rows: " + string.Join(", ", PantryGo.Web.Services.BackupService.CountedTables.Select(t => $"{t.Label} {counts.GetValueOrDefault(t.Table)}")));
+        }
+        return 0;
+        static string Yn(bool b) => b ? "yes" : "no";
+    }
+
+    private static async Task<int> BackupAsync(IServiceProvider sp, Dictionary<string, string?> options, TextWriter output)
+    {
+        var svc = sp.GetRequiredService<PantryGo.Web.Services.BackupService>();
         var target = options.GetValueOrDefault("out");
         if (string.IsNullOrWhiteSpace(target))
         {
-            var dir = Path.Combine(Path.GetDirectoryName(source)!, "backups");
-            Directory.CreateDirectory(dir);
-            target = Path.Combine(dir, $"pantrygo-{DateTime.UtcNow:yyyyMMdd-HHmmss}.db");
+            output.WriteLine($"Backup written to {await svc.SaveServerBackupAsync("pantrygo", "command line")}.");
+            return 0;
         }
         target = Path.GetFullPath(target);
-        if (File.Exists(target))
-        {
-            output.WriteLine($"Refusing to overwrite existing file {target}.");
-            return 1;
-        }
-        var check = await SqliteBackup.CopyToNewFileAsync(source, target);
-        output.WriteLine($"Backup written to {target} (integrity_check: {check}).");
-        return check == "ok" ? 0 : 1;
+        if (!target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { output.WriteLine("--out must name a .zip file."); return 1; }
+        if (File.Exists(target)) { output.WriteLine($"Refusing to overwrite existing file {target}."); return 1; }
+        PantryGo.Web.Services.BackupManifest m;
+        await using (var f = new FileStream(target, FileMode.CreateNew))
+            m = await svc.WriteBackupZipAsync(f, "command line");
+        output.WriteLine($"Backup ZIP written to {target} ({m.Tables.Count} tables, {m.Counts.Values.Sum()} rows).");
+        return 0;
     }
 
-    private static async Task<int> BackupZipAsync(IServiceProvider sp, string target, TextWriter output)
+    private static void PrintInspection(PantryGo.Web.Services.RestoreInspection inspection, TextWriter output, string afterLabel)
     {
-        target = Path.GetFullPath(target);
-        if (File.Exists(target)) { output.WriteLine($"Refusing to overwrite existing file {target}."); return 1; }
-        await using (var f = File.Create(target))
-            await sp.GetRequiredService<PantryGo.Web.Services.BackupService>().WriteBackupZipAsync(f, "command line");
-        output.WriteLine($"Backup ZIP written to {target}.");
-        return 0;
+        if (inspection.Kind.Length > 0) output.WriteLine("Source: " + inspection.Kind + ".");
+        if (inspection.Manifest is { CreatedUtc.Year: > 2000 } m) output.WriteLine($"Backup created {m.CreatedUtc:yyyy-MM-dd HH:mm} UTC by {m.CreatedBy ?? "?"} (PantryGo {m.AppVersion ?? "?"}).");
+        output.WriteLine($"                       now  ->  {afterLabel}");
+        foreach (var (t, label) in PantryGo.Web.Services.BackupService.CountedTables)
+            output.WriteLine($"  {label,-20} {inspection.CurrentCounts.GetValueOrDefault(t),5}  ->  {inspection.BackupCounts.GetValueOrDefault(t)}");
+        foreach (var n in inspection.Notes) output.WriteLine("  note: " + n);
     }
 
     private static async Task<int> RestoreAsync(IServiceProvider sp, Dictionary<string, string?> options, TextWriter output)
@@ -202,20 +249,150 @@ public static class CliCommands
             foreach (var e in inspection.Errors) output.WriteLine("  ERROR: " + e);
             return 1;
         }
-        if (inspection.Manifest is { } m) output.WriteLine($"Backup created {m.CreatedUtc:yyyy-MM-dd HH:mm} UTC by {m.CreatedBy ?? "?"} (PantryGo {m.AppVersion ?? "?"}).");
-        output.WriteLine("                     now  ->  after restore");
-        foreach (var (t, label) in PantryGo.Web.Services.BackupService.CountedTables)
-            output.WriteLine($"  {label,-20} {inspection.CurrentCounts.GetValueOrDefault(t),5}  ->  {inspection.BackupCounts.GetValueOrDefault(t)}");
-        foreach (var n in inspection.Notes) output.WriteLine("  note: " + n);
+        PrintInspection(inspection, output, "after restore");
         if (!options.ContainsKey("yes"))
         {
             svc.DeleteStaged(inspection.Token);
-            output.WriteLine("Validation passed. Stop the site, then re-run with --yes to replace the current database.");
+            output.WriteLine("Validation passed. Re-run with --yes to replace ALL current data (a pre-restore backup is saved first).");
             return 1;
         }
         var result = await svc.RestoreAsync(inspection.Token!, null, "command line");
         output.WriteLine(result.Message);
         return result.Success ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Moves the data of the earlier SQLite version into an empty SQL Server database, keeping every ID (QR codes contain
+    /// room IDs) and the password hashes (users keep their passwords). Validates everything before writing; one transaction.
+    /// </summary>
+    private static async Task<int> TransferSqliteAsync(IServiceProvider sp, Dictionary<string, string?> options, TextWriter output)
+    {
+        var source = options.GetValueOrDefault("source");
+        if (string.IsNullOrWhiteSpace(source) || !File.Exists(source)) { output.WriteLine("Missing or not found: --source <pantrygo.db | SQLite backup .zip>. See 'help'."); return 1; }
+        var svc = sp.GetRequiredService<PantryGo.Web.Services.BackupService>();
+        var includeOrders = options.ContainsKey("include-orders");
+
+        // Never overwrite data: the target may only contain the roles the site creates on first start.
+        var current = await svc.CurrentCountsAsync();
+        var nonEmpty = current.Where(kv => kv.Key != "AspNetRoles" && kv.Value > 0).ToList();
+        if (nonEmpty.Count > 0)
+        {
+            output.WriteLine("The target database already contains data (" + string.Join(", ", nonEmpty.Select(kv => $"{kv.Key} {kv.Value}")) + ").");
+            output.WriteLine("transfer-sqlite only writes into an empty database. To replace existing data use 'restore' (which saves a pre-restore backup).");
+            return 1;
+        }
+
+        var inspection = new PantryGo.Web.Services.RestoreInspection { Source = Path.GetFileName(source) };
+        var token = AppPaths.NewToken();
+        PantryGo.Web.Services.ISnapshotSource? src;
+        string? copy = null;
+        if (source.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            src = await svc.OpenZipSourceAsync(Path.GetFullPath(source), inspection, token, default);
+        else
+        {
+            // Read a private copy so a running SQLite site (or its -wal file) is never touched.
+            copy = Path.Combine(sp.GetRequiredService<AppPaths>().Staging, $"transfer-{token}.db");
+            await using (var s = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.GetFullPath(source)};Mode=ReadOnly;Pooling=False"))
+            await using (var d = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={copy};Pooling=False"))
+            {
+                await s.OpenAsync(); await d.OpenAsync();
+                s.BackupDatabase(d);
+            }
+            src = svc.OpenLegacySqlite(copy, inspection, Path.GetFileName(source));
+        }
+        try
+        {
+            var loaded = src is null ? null : await svc.ValidateAsync(src, inspection, includeOrders, default);
+            if (loaded is null)
+            {
+                output.WriteLine("The source cannot be transferred. Nothing was changed.");
+                foreach (var e in inspection.Errors) output.WriteLine("  ERROR: " + e);
+                return 1;
+            }
+            PrintInspection(inspection, output, "after transfer");
+            if (!options.ContainsKey("yes"))
+            {
+                output.WriteLine("Validation passed. Re-run with --yes to write this data into the SQL Server database.");
+                return 1;
+            }
+            var result = await svc.ReplaceAllAsync(loaded, inspection.Source, "transfer-sqlite", takePreRestoreBackup: false);
+            output.WriteLine(result.Success ? "Transfer complete. Every ID and password hash was kept; users sign in with their existing passwords." : result.Message);
+            if (!result.Success) return 1;
+            var after = await svc.CurrentCountsAsync();
+            var mismatch = loaded.Counts.Where(kv => after.GetValueOrDefault(kv.Key) != kv.Value).ToList();
+            if (mismatch.Count > 0) { output.WriteLine("WARNING: row counts differ after the transfer: " + string.Join(", ", mismatch.Select(m => m.Key))); return 1; }
+            output.WriteLine("Verified: row counts in SQL Server match the source for every table.");
+            return 0;
+        }
+        finally
+        {
+            src?.Dispose();
+            svc.DeleteStaged(token);
+            if (copy is not null) try { File.Delete(copy); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>
+    /// Writes a one-time T-SQL script that creates an administrator, for hosts whose database cannot be reached from the
+    /// administrator's computer. The script holds the password HASH (PBKDF2, as Identity stores it), never the password.
+    /// </summary>
+    private static async Task<int> CreateAdminScriptAsync(IServiceProvider sp, Dictionary<string, string?> options, TextReader input, TextWriter output)
+    {
+        var userName = options.GetValueOrDefault("username")?.Trim();
+        var outFile = options.GetValueOrDefault("out");
+        if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(outFile)) { output.WriteLine("--username and --out <file.sql> are required."); return 1; }
+        if (File.Exists(outFile)) { output.WriteLine($"Refusing to overwrite existing file {outFile}."); return 1; }
+        var email = options.GetValueOrDefault("email")?.Trim();
+        string? password;
+        if (options.ContainsKey("password-stdin")) password = input.ReadLine();
+        else
+        {
+            password = ReadSecret(output, "Password: ");
+            if (password != ReadSecret(output, "Confirm password: ")) { output.WriteLine("Passwords do not match."); return 1; }
+        }
+        var users = sp.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = new ApplicationUser
+        {
+            Id = Guid.NewGuid().ToString(), UserName = userName, Email = string.IsNullOrWhiteSpace(email) ? null : email,
+            EmailConfirmed = !string.IsNullOrWhiteSpace(email), DisplayName = options.GetValueOrDefault("display-name") ?? userName,
+            CreatedAtUtc = DateTime.UtcNow, LockoutEnabled = true, SecurityStamp = Guid.NewGuid().ToString("N").ToUpperInvariant(),
+            ConcurrencyStamp = Guid.NewGuid().ToString(),
+        };
+        foreach (var v in users.PasswordValidators)
+        {
+            var r = await v.ValidateAsync(users, user, password ?? "");
+            if (!r.Succeeded) { foreach (var e in r.Errors) output.WriteLine("  - " + e.Description); return 1; }
+        }
+        user.PasswordHash = users.PasswordHasher.HashPassword(user, password!);
+        var norm = sp.GetRequiredService<ILookupNormalizer>();
+        static string Q(string? v) => v is null ? "NULL" : "N'" + v.Replace("'", "''") + "'";
+        var guardAdmin = options.ContainsKey("additional") ? "" : """
+            IF EXISTS (SELECT 1 FROM dbo.AspNetUserRoles ur JOIN dbo.AspNetRoles r ON r.Id = ur.RoleId WHERE r.NormalizedName = N'ADMIN')
+                THROW 50002, 'An administrator already exists. Sign in as that administrator to add users.', 1;
+            """;
+        var sql = $"""
+            -- PantryGo: create the administrator '{userName.Replace("\r", "").Replace("\n", "")}'. Run ONCE in the SQL tool of your hosting control panel,
+            -- AFTER the site has started once (it creates the tables and roles). Delete this file afterwards: it contains a password hash.
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            IF NOT EXISTS (SELECT 1 FROM dbo.AspNetRoles WHERE NormalizedName = N'ADMIN')
+                THROW 50001, 'The Admin role does not exist yet: start the site once, then run this script again.', 1;
+            {guardAdmin}
+            IF EXISTS (SELECT 1 FROM dbo.AspNetUsers WHERE NormalizedUserName = {Q(norm.NormalizeName(userName))})
+                THROW 50003, 'A user with this name already exists.', 1;
+            INSERT INTO dbo.AspNetUsers (Id, UserName, NormalizedUserName, Email, NormalizedEmail, EmailConfirmed, PasswordHash, SecurityStamp,
+                ConcurrencyStamp, PhoneNumberConfirmed, TwoFactorEnabled, LockoutEnabled, AccessFailedCount, DisplayName, MustChangePassword, CreatedAtUtc)
+            VALUES ({Q(user.Id)}, {Q(user.UserName)}, {Q(norm.NormalizeName(userName))}, {Q(user.Email)}, {Q(user.Email is null ? null : norm.NormalizeEmail(user.Email))},
+                {(user.EmailConfirmed ? 1 : 0)}, {Q(user.PasswordHash)}, {Q(user.SecurityStamp)}, {Q(user.ConcurrencyStamp)}, 0, 0, 1, 0, {Q(user.DisplayName)}, 0,
+                '{user.CreatedAtUtc:yyyy-MM-ddTHH:mm:ss}');
+            INSERT INTO dbo.AspNetUserRoles (UserId, RoleId) SELECT {Q(user.Id)}, Id FROM dbo.AspNetRoles WHERE NormalizedName = N'ADMIN';
+            COMMIT TRANSACTION;
+            PRINT 'Administrator created.';
+
+            """;
+        await File.WriteAllTextAsync(outFile, sql);
+        output.WriteLine($"Script written to {Path.GetFullPath(outFile)}. Run it once in the host's SQL tool after the site has started, then delete it.");
+        return 0;
     }
 
     private static async Task<int> ImportDataverseAsync(IServiceProvider sp, AppDbContext db, Dictionary<string, string?> options, TextWriter output)
@@ -247,9 +424,10 @@ public static class CliCommands
         if (!dryRun)
         {
             output.WriteLine("Taking a backup before importing…");
-            if (await BackupAsync(db, new Dictionary<string, string?>(), output) != 0)
+            try { output.WriteLine("Backup written to " + await sp.GetRequiredService<PantryGo.Web.Services.BackupService>().SaveServerBackupAsync("pantrygo", "import-dataverse")); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.SqlClient.SqlException)
             {
-                output.WriteLine("Backup failed; import cancelled.");
+                output.WriteLine($"Backup failed ({ex.GetType().Name}); import cancelled.");
                 return 1;
             }
         }

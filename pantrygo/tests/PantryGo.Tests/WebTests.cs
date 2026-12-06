@@ -20,12 +20,14 @@ public sealed class AppFactory : WebApplicationFactory<Program>
     public const string AdminPassword = "Adm1nTestPassword";
     public const string StaffPassword = "St4ffTestPassword";
     public string DataDir { get; } = Path.Combine(Path.GetTempPath(), "pantrygo-tests-" + Guid.NewGuid().ToString("N"));
+    /// <summary>A fresh SQL Server database; the site's startup migrations create it.</summary>
+    public string ConnectionString { get; } = TestSql.Server is null ? "Server=.;Database=pgtest_unconfigured" : TestSql.NewDatabase("web");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("PantryGo:DataDirectory", DataDir);
-        builder.UseSetting("ConnectionStrings:PantryGo", "Data Source=test.db");
+        builder.UseSetting("ConnectionStrings:PantryGo", ConnectionString);
         builder.UseSetting("PantryGo:UseHttpsRedirection", "false");
         builder.UseSetting("PantryGo:OrderRateLimitPerMinute", "1000");
         builder.UseSetting("PantryGo:LoginRateLimitPerMinute", "1000");
@@ -66,7 +68,7 @@ public sealed class AppFactory : WebApplicationFactory<Program>
         base.Dispose(disposing);
         if (disposing)
         {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (TestSql.Server is not null) TestSql.Drop(ConnectionString);
             try { Directory.Delete(DataDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
@@ -118,7 +120,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
 
     // ---------------------------------------------------------------- anonymous ordering
 
-    [Fact]
+    [DbFact]
     public async Task Anonymous_customer_can_order_and_view_confirmation()
     {
         var ids = await Ids();
@@ -136,7 +138,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.True(conf.Headers.CacheControl?.NoStore);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Order_api_requires_antiforgery_token()
     {
         var ids = await Ids();
@@ -144,7 +146,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Order_api_returns_validation_errors_as_json()
     {
         var ids = await Ids();
@@ -153,7 +155,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Contains("not valid", body.GetProperty("error").GetString());
     }
 
-    [Fact]
+    [DbFact]
     public async Task Customer_cancel_works_through_the_confirmation_page()
     {
         var ids = await Ids();
@@ -166,7 +168,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Contains("Order Cancelled", await (await c.GetAsync(url)).Content.ReadAsStringAsync());
     }
 
-    [Fact]
+    [DbFact]
     public async Task Legacy_sequential_confirmation_link_does_not_expose_orders()
     {
         var ids = await Ids();
@@ -177,7 +179,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/Order/order-confirmation/" + new string('a', 32))).StatusCode);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Order_page_ignores_spoofed_names_and_shows_db_location()
     {
         var ids = await Ids();
@@ -187,7 +189,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Contains("Meeting Room 301", html);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Security_headers_are_sent()
     {
         var res = await factory.Client().GetAsync("/");
@@ -199,7 +201,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
 
     // ---------------------------------------------------------------- authorization
 
-    [Theory]
+    [DbTheory]
     [InlineData("/Order/operator-dashboard?PantryID=1")]
     [InlineData("/Orders")]
     [InlineData("/Admin/Buildings")]
@@ -214,7 +216,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Contains("/Account/Login", res.Headers.Location!.OriginalString);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Anonymous_api_and_hub_calls_get_401()
     {
         var c = factory.Client();
@@ -222,7 +224,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsync("/hubs/orders/negotiate?negotiateVersion=1", null)).StatusCode);
     }
 
-    [Fact]
+    [DbFact]
     public async Task There_is_no_self_registration()
     {
         var c = factory.Client();
@@ -230,7 +232,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/Identity/Account/Register")).StatusCode);
     }
 
-    [Theory]
+    [DbTheory]
     [InlineData("/Orders", HttpStatusCode.OK)]
     [InlineData("/Order/operator-dashboard?PantryID=1", HttpStatusCode.OK)]
     [InlineData("/api/dashboard/orders?pantryId=1", HttpStatusCode.OK)]
@@ -247,7 +249,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         if (expected == HttpStatusCode.Redirect) Assert.Contains("/Account/AccessDenied", res.Headers.Location!.OriginalString);
     }
 
-    [Theory]
+    [DbTheory]
     [InlineData("/Admin/Buildings")]
     [InlineData("/Admin/Rooms")]
     [InlineData("/Admin/Rooms/QrSheet")]
@@ -263,7 +265,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(url)).StatusCode);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Staff_can_update_order_status_via_api_with_antiforgery()
     {
         var ids = await Ids();
@@ -287,7 +289,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.NotEqual(HttpStatusCode.OK, (await c.SendAsync(Post(new { expected = 2, status = 1 }))).StatusCode);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Admin_form_post_saves_with_audit_and_requires_token()
     {
         var c = await SignIn("admin", AppFactory.AdminPassword);
@@ -303,7 +305,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Equal("admin", b.CreatedBy);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Every_post_form_on_admin_edit_pages_carries_an_antiforgery_token()
     {
         var c = await SignIn("admin", AppFactory.AdminPassword);
@@ -318,7 +320,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         }
     }
 
-    [Fact]
+    [DbFact]
     public async Task Uploaded_image_is_checked_by_content_and_served()
     {
         var c = await SignIn("admin", AppFactory.AdminPassword);
@@ -352,7 +354,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Equal("image/png", img.Content.Headers.ContentType!.MediaType);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Room_qr_codes_are_generated_locally()
     {
         var ids = await Ids();
@@ -363,7 +365,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Contains("/Order/Order-Now?d=", link);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Consumption_csv_neutralises_formula_injection()
     {
         using (var scope = factory.Services.CreateScope())
@@ -383,7 +385,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
 
     // ---------------------------------------------------------------- accounts
 
-    [Fact]
+    [DbFact]
     public async Task Account_locks_after_five_failed_sign_ins()
     {
         using (var scope = factory.Services.CreateScope())
@@ -401,7 +403,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Contains("locked", await Attempt("L0ckMePassword1"));
     }
 
-    [Fact]
+    [DbFact]
     public async Task New_user_must_change_temporary_password_before_using_the_app()
     {
         var admin = await SignIn("admin", AppFactory.AdminPassword);
@@ -429,7 +431,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/Orders")).StatusCode);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Pantry_tablet_account_can_be_created_without_email_and_emails_stay_unique()
     {
         var admin = await SignIn("admin", AppFactory.AdminPassword);
@@ -456,7 +458,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.True(await users.IsInRoleAsync(tablet, Roles.Staff));
     }
 
-    [Fact]
+    [DbFact]
     public async Task Weak_passwords_are_rejected_when_creating_users()
     {
         var admin = await SignIn("admin", AppFactory.AdminPassword);
@@ -470,7 +472,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Contains("at least 12 characters", await res.Content.ReadAsStringAsync());
     }
 
-    [Fact]
+    [DbFact]
     public async Task Disabled_user_cannot_sign_in()
     {
         using (var scope = factory.Services.CreateScope())
@@ -487,7 +489,7 @@ public class WebTests(AppFactory factory) : IClassFixture<AppFactory>, IAsyncLif
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Last_administrator_cannot_be_demoted_or_disabled()
     {
         using var scope = factory.Services.CreateScope();

@@ -7,6 +7,8 @@ public sealed class BackupIndexViewModel
 {
     public required IReadOnlyList<FileInfo> ServerBackups { get; init; }
     public int MaxUploadMegabytes { get; init; }
+    public BackupCapabilities? Capabilities { get; init; }
+    public string? CapabilityError { get; init; }
     public string? Problem { get; init; }
     public IReadOnlyList<string> Errors { get; init; } = [];
 }
@@ -24,15 +26,23 @@ public class BackupController(BackupService backups, TimeProvider clock, Microso
     private const string View_ = "~/Views/Backup/Index.cshtml";
     private const string Confirm_ = "~/Views/Backup/Confirm.cshtml";
 
-    private IActionResult IndexView(string? problem = null, IReadOnlyList<string>? errors = null) => View(View_, new BackupIndexViewModel
+    private async Task<IActionResult> IndexView(string? problem = null, IReadOnlyList<string>? errors = null)
     {
-        ServerBackups = backups.ServerBackups(), MaxUploadMegabytes = options.Value.MaxBackupUploadMegabytes, Problem = problem, Errors = errors ?? [],
-    });
+        BackupCapabilities? caps = null;
+        string? capError = null;
+        try { caps = await backups.CapabilitiesAsync(HttpContext.RequestAborted); }
+        catch (Microsoft.Data.SqlClient.SqlException ex) { capError = $"The permission check failed (SQL error {ex.Number})."; }
+        return View(View_, new BackupIndexViewModel
+        {
+            ServerBackups = backups.ServerBackups(), MaxUploadMegabytes = options.Value.MaxBackupUploadMegabytes, Problem = problem, Errors = errors ?? [],
+            Capabilities = caps, CapabilityError = capError,
+        });
+    }
 
     [HttpGet("")]
-    public IActionResult Index() => IndexView();
+    public Task<IActionResult> Index() => IndexView();
 
-    /// <summary>A ZIP with a consistent copy of the database (SQLite online backup) and a manifest.</summary>
+    /// <summary>A logical backup ZIP: every table as JSON, read in one consistent transaction, plus a manifest with checksums.</summary>
     [HttpGet("Download")]
     public async Task<IActionResult> Download(CancellationToken ct)
     {
@@ -42,22 +52,12 @@ public class BackupController(BackupService backups, TimeProvider clock, Microso
         return File(stream, "application/zip", $"pantrygo-backup-{clock.GetUtcNow():yyyyMMdd-HHmmss}.zip");
     }
 
-    /// <summary>One of the server's backup files (for example the automatic pre-restore backup) as a backup ZIP.</summary>
+    /// <summary>One of the backup ZIPs in the server's backups folder (for example the automatic pre-restore backup).</summary>
     [HttpGet("DownloadServer")]
-    public async Task<IActionResult> DownloadServer(string? name, CancellationToken ct)
+    public IActionResult DownloadServer(string? name)
     {
         var file = backups.FindServerBackup(name);
-        if (file is null) return NotFound();
-        var copy = Path.Combine(Path.GetTempPath(), $"pantrygo-{Infrastructure.AppPaths.NewToken()}.db");
-        try
-        {
-            await Infrastructure.SqliteBackup.CopyToNewFileAsync(file.FullName, copy, singleFile: true, ct);
-            var stream = TempStream();
-            await backups.ZipDatabaseAsync(copy, stream, User.Identity?.Name, ct);
-            stream.Position = 0;
-            return File(stream, "application/zip", Path.GetFileNameWithoutExtension(file.Name) + ".zip");
-        }
-        finally { System.IO.File.Delete(copy); }
+        return file is null ? NotFound() : PhysicalFile(file.FullName, "application/zip", file.Name);
     }
 
     /// <summary>Step 1 of a restore: upload and validate. The live database is not touched.</summary>
@@ -65,11 +65,11 @@ public class BackupController(BackupService backups, TimeProvider clock, Microso
     [RequestFormLimits(MultipartBodyLengthLimit = long.MaxValue)]
     public async Task<IActionResult> Upload(IFormFile? backup, CancellationToken ct)
     {
-        if (backup is null || backup.Length == 0) return IndexView("Choose a PantryGo backup .zip file.");
+        if (backup is null || backup.Length == 0) return await IndexView("Choose a PantryGo backup .zip file.");
         RestoreInspection inspection;
         await using (var s = backup.OpenReadStream())
             inspection = await backups.InspectZipAsync(s, backup.FileName, ct);
-        if (!inspection.IsValid) return IndexView("The backup cannot be restored. Nothing was changed.", inspection.Errors);
+        if (!inspection.IsValid) return await IndexView("The backup cannot be restored. Nothing was changed.", inspection.Errors);
         return View(Confirm_, new RestoreConfirmViewModel { Inspection = inspection });
     }
 
@@ -77,7 +77,7 @@ public class BackupController(BackupService backups, TimeProvider clock, Microso
     public async Task<IActionResult> StageServer(string? name, CancellationToken ct)
     {
         var inspection = await backups.InspectServerBackupAsync(name ?? "", ct);
-        if (!inspection.IsValid) return IndexView("That backup cannot be restored. Nothing was changed.", inspection.Errors);
+        if (!inspection.IsValid) return await IndexView("That backup cannot be restored. Nothing was changed.", inspection.Errors);
         return View(Confirm_, new RestoreConfirmViewModel { Inspection = inspection });
     }
 
@@ -86,8 +86,8 @@ public class BackupController(BackupService backups, TimeProvider clock, Microso
     public async Task<IActionResult> Restore(string? token, string? confirmText, bool understand, CancellationToken ct)
     {
         var inspection = await backups.GetStagedAsync(token, ct);
-        if (inspection is null) return IndexView("The uploaded backup has expired (staged files are kept for 2 hours). Upload it again.");
-        if (!inspection.IsValid) return IndexView("The backup cannot be restored. Nothing was changed.", inspection.Errors);
+        if (inspection is null) return await IndexView("The uploaded backup has expired (staged files are kept for 2 hours). Upload it again.");
+        if (!inspection.IsValid) return await IndexView("The backup cannot be restored. Nothing was changed.", inspection.Errors);
         if (!understand || !string.Equals(confirmText?.Trim(), "RESTORE", StringComparison.Ordinal))
             return View(Confirm_, new RestoreConfirmViewModel { Inspection = inspection, Problem = "Tick the box and type RESTORE (in capitals) to confirm." });
 

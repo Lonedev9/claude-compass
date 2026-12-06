@@ -8,3 +8,5 @@ App_Data/
 *.db-wal
 TestResults/
 publish/
+appsettings.Secrets.json
+*.secrets.json

@@ -13,15 +13,20 @@
     <Content Remove="App_Data/**" />
     <None Remove="App_Data/**" />
     <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+    <!-- Holds the SQL Server connection string on the server; created there by hand, never published or committed. -->
+    <Content Remove="appsettings.Secrets.json" />
+    <None Remove="appsettings.Secrets.json" />
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.15" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.15" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
     <PackageReference Include="StbImageSharp" Version="2.30.16" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />

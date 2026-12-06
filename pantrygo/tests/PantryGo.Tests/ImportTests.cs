@@ -57,7 +57,7 @@ public sealed class ImportTests : IDisposable
 
     private static DvDataset Cmt(XDocument doc) { var ds = new DvDataset(); DataverseReader.ReadCmtXml(doc, ds, "test"); return ds; }
 
-    [Fact]
+    [DbFact]
     public async Task Cmt_export_is_imported_with_dataverse_ids_lookups_options_and_note_images()
     {
         await using var t = await TestDb.CreateAsync(seed: false);
@@ -91,7 +91,7 @@ public sealed class ImportTests : IDisposable
         Assert.Equal(0, await db.Orders.CountAsync());
     }
 
-    [Fact]
+    [DbFact]
     public async Task Import_is_idempotent_and_updates_changed_rows()
     {
         await using var t = await TestDb.CreateAsync(seed: false);
@@ -110,7 +110,7 @@ public sealed class ImportTests : IDisposable
         Assert.Equal(("Synthetic Room B", DataverseImporter.Actor), (room.Name, room.ModifiedBy));
     }
 
-    [Fact]
+    [DbFact]
     public async Task Any_error_rolls_back_everything_and_dry_run_writes_nothing()
     {
         await using var t = await TestDb.CreateAsync(seed: false);
@@ -124,7 +124,7 @@ public sealed class ImportTests : IDisposable
         await using (var db = t.NewContext()) Assert.Equal(0, await db.Buildings.CountAsync());
     }
 
-    [Fact]
+    [DbFact]
     public async Task Existing_demo_ids_are_updated_in_place_not_duplicated()
     {
         await using var t = await TestDb.CreateAsync(seed: true);
@@ -139,7 +139,7 @@ public sealed class ImportTests : IDisposable
         Assert.Equal("Synthetic Renamed", (await db2.Buildings.FindAsync(1))!.Name);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Excel_style_csv_folder_with_display_names_and_name_lookups_imports()
     {
         // Dataverse "Export to Excel"/CSV: display-name headers, Yes/No, option labels, lookups as names, a hidden GUID column.
@@ -170,7 +170,7 @@ public sealed class ImportTests : IDisposable
         Assert.Contains(r.Warnings, w => w.Contains("unknown.png"));
     }
 
-    [Theory]
+    [DbTheory]
     [InlineData("cr844_menuitem.csv", "cr844_menuitem")]
     [InlineData("Active Menu Item Modifier Groups 04-12-2026 10-00-00 AM", "cr844_menuitemmodifiergroup")]
     [InlineData("Modifier Groups", "cr844_modifiergroup")]
@@ -181,7 +181,7 @@ public sealed class ImportTests : IDisposable
     public void Table_files_are_recognised_by_name(string file, string? entity) =>
         Assert.Equal(entity, DataverseReader.EntityForFileName(Path.GetFileNameWithoutExtension(file)));
 
-    [Fact]
+    [DbFact]
     public void Cmt_zip_is_read()
     {
         var zip = Path.Combine(_dir, "data.zip");
@@ -192,7 +192,7 @@ public sealed class ImportTests : IDisposable
         Assert.Single(ds.Of("annotation"));
     }
 
-    [Theory]
+    [DbTheory]
     [InlineData("0042", 42)]
     [InlineData("RM-0007", 7)]
     [InlineData("", null)]

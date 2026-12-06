@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -27,8 +28,17 @@ public sealed class HttpCurrentUserAccessor(IHttpContextAccessor accessor) : ICu
 }
 
 public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserAccessor? currentUser = null)
-    : IdentityDbContext<ApplicationUser>(options)
+    : IdentityDbContext<ApplicationUser>(options), IDataProtectionKeyContext
 {
+    /// <summary>
+    /// Explicit case-insensitive, accent-sensitive collation for every name and order-snapshot text column, so searching
+    /// and sorting behave the same whatever the hosted database's default collation is (it may be case-sensitive).
+    /// </summary>
+    public const string TextCollation = "Latin1_General_100_CI_AS";
+
+    /// <summary>ASP.NET Core Data Protection keys (sign-in cookies, form tokens) when stored in the database.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<Floor> Floors => Set<Floor>();
     public DbSet<Pantry> Pantries => Set<Pantry>();
@@ -78,11 +88,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserAc
             .HasForeignKey(x => x.RoomId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<LocationQrImage>().HasOne(x => x.Seat).WithMany()
             .HasForeignKey(x => x.SeatId).OnDelete(DeleteBehavior.Cascade);
-        b.Entity<LocationQrImage>().HasIndex(x => x.RoomId).IsUnique().HasFilter("RoomId IS NOT NULL");
-        b.Entity<LocationQrImage>().HasIndex(x => x.SeatId).IsUnique().HasFilter("SeatId IS NOT NULL");
+        b.Entity<LocationQrImage>().HasIndex(x => x.RoomId).IsUnique().HasFilter("[RoomId] IS NOT NULL");
+        b.Entity<LocationQrImage>().HasIndex(x => x.SeatId).IsUnique().HasFilter("[SeatId] IS NOT NULL");
         b.Entity<LocationQrImage>().Property(x => x.Verification).HasConversion<int>();
         b.Entity<LocationQrImage>().ToTable(t => t.HasCheckConstraint("CK_LocationQrImage_OneLocation",
-            "(RoomId IS NOT NULL AND SeatId IS NULL) OR (RoomId IS NULL AND SeatId IS NOT NULL)"));
+            "([RoomId] IS NOT NULL AND [SeatId] IS NULL) OR ([RoomId] IS NULL AND [SeatId] IS NOT NULL)"));
 
         b.Entity<Order>().HasIndex(x => x.PublicToken).IsUnique();
         b.Entity<Order>().HasIndex(x => new { x.PantryId, x.OrderDateUtc });
@@ -94,12 +104,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUserAc
             .HasForeignKey(x => x.OrderItemId).OnDelete(DeleteBehavior.Cascade);
         b.Entity<OrderItem>().HasIndex(x => x.MenuItemId);
 
-        // Case-insensitive name searching/sorting in SQLite.
+        // Case-insensitive searching and sorting (EF.Functions.Like, OrderBy) independent of the database default collation.
         foreach (var type in new[] { typeof(Building), typeof(Floor), typeof(Pantry), typeof(Room), typeof(Seat),
                      typeof(MenuCategory), typeof(MenuItem), typeof(ModifierGroup), typeof(Modifier) })
         {
-            b.Entity(type).Property("Name").UseCollation("NOCASE");
+            b.Entity(type).Property("Name").UseCollation(TextCollation);
         }
+        foreach (var p in new[] { "Building", "Floor", "Pantry", "Room", "Seat", "LocationType" })
+            b.Entity<Order>().Property(p).UseCollation(TextCollation);
+        b.Entity<OrderItem>().Property(x => x.MenuItemName).UseCollation(TextCollation);
+        b.Entity<OrderItemModifier>().Property(x => x.ModifierName).UseCollation(TextCollation);
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

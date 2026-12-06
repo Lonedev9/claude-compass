@@ -5,7 +5,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -100,7 +99,7 @@ public class BrandedQrInspectTests
     private static BrandedQrService Service(TestDb t, AppDbContext db) =>
         new(db, new LocationService(db, Options.Create(t.Options)), Options.Create(t.Options));
 
-    [Fact]
+    [DbFact]
     public async Task Inspect_classifies_matching_other_and_same_room_links()
     {
         await using var t = await TestDb.CreateAsync();
@@ -127,7 +126,7 @@ public class BrandedQrInspectTests
         Assert.Equal(QrVerification.DifferentLink, otherRoom.Verification);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Inspect_rejects_wrong_type_tiny_huge_and_flags_unreadable()
     {
         await using var t = await TestDb.CreateAsync(seed: false);
@@ -168,7 +167,7 @@ public class LocationExcelTests
 
     private static int Col(List<List<string>> rows, string header) => rows[0].FindIndex(h => h == header);
 
-    [Fact]
+    [DbFact]
     public async Task Export_then_import_unchanged_creates_no_duplicates()
     {
         await using var t = await TestDb.CreateAsync();
@@ -187,7 +186,7 @@ public class LocationExcelTests
         Assert.Equal((0, 0, seats), (seatPlan.New, seatPlan.Changed, seatPlan.Unchanged));
     }
 
-    [Fact]
+    [DbFact]
     public async Task Import_updates_by_id_adds_new_rows_and_never_deletes()
     {
         await using var t = await TestDb.CreateAsync();
@@ -234,7 +233,7 @@ public class LocationExcelTests
         }
     }
 
-    [Fact]
+    [DbFact]
     public async Task Any_error_means_nothing_is_applied()
     {
         await using var t = await TestDb.CreateAsync();
@@ -263,7 +262,7 @@ public class LocationExcelTests
         Assert.Equal(first.Name, (await check.Rooms.FindAsync(first.Id))!.Name);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Apply_refuses_when_data_changed_since_preview_and_rejects_bad_files()
     {
         await using var t = await TestDb.CreateAsync();
@@ -282,7 +281,7 @@ public class LocationExcelTests
         Assert.NotEmpty(wrongSheet.Errors); // a rooms workbook has no Seat columns
     }
 
-    [Fact]
+    [DbFact]
     public async Task Template_has_headers_instructions_and_lists()
     {
         await using var t = await TestDb.CreateAsync();
@@ -302,7 +301,7 @@ public class FeatureWebTests(AppFactory factory) : IClassFixture<AppFactory>, IA
     public Task InitializeAsync() => factory.SeedAsync();
     public Task DisposeAsync() => Task.CompletedTask;
 
-    [Theory]
+    [DbTheory]
     [InlineData("/Admin/Rooms/Excel/Export")]
     [InlineData("/Admin/Seats/Excel/Template")]
     [InlineData("/Admin/Backup")]
@@ -316,7 +315,7 @@ public class FeatureWebTests(AppFactory factory) : IClassFixture<AppFactory>, IA
         Assert.NotEqual(HttpStatusCode.OK, staff.StatusCode);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Uploads_require_antiforgery_token()
     {
         var c = await Http.SignIn(factory, "admin", AppFactory.AdminPassword);
@@ -325,7 +324,7 @@ public class FeatureWebTests(AppFactory factory) : IClassFixture<AppFactory>, IA
         Assert.Equal(HttpStatusCode.BadRequest, (await Http.PostFile(c, "/Admin/Rooms/QrCode/1/Upload", "image", [1], "a.png", null)).StatusCode);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Excel_round_trip_over_http_preview_then_apply()
     {
         var c = await Http.SignIn(factory, "admin", AppFactory.AdminPassword);
@@ -364,7 +363,7 @@ public class FeatureWebTests(AppFactory factory) : IClassFixture<AppFactory>, IA
         Assert.EndsWith("/Excel/Import", again.Headers.Location!.ToString());
     }
 
-    [Fact]
+    [DbFact]
     public async Task Branded_qr_upload_is_used_everywhere_and_can_be_reverted()
     {
         var c = await Http.SignIn(factory, "admin", AppFactory.AdminPassword);
@@ -413,7 +412,7 @@ public class FeatureWebTests(AppFactory factory) : IClassFixture<AppFactory>, IA
         Assert.Equal(generated, await (await c.GetAsync($"/Admin/Rooms/Qr/{roomId}")).Content.ReadAsByteArrayAsync());
     }
 
-    [Fact]
+    [DbFact]
     public async Task Seat_branded_qr_is_separate_from_its_room()
     {
         var c = await Http.SignIn(factory, "admin", AppFactory.AdminPassword);
@@ -430,263 +429,6 @@ public class FeatureWebTests(AppFactory factory) : IClassFixture<AppFactory>, IA
         Assert.Equal(png, await (await c.GetAsync($"/Admin/Seats/Qr/{seatId}")).Content.ReadAsByteArrayAsync());
         var dl = await c.GetAsync($"/Admin/Seats/QrImage/{seatId}?download=true");
         Assert.Equal($"seat-{seatId}-qr-branded.png", dl.Content.Headers.ContentDisposition?.FileNameStar ?? dl.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
-    }
-}
-
-/// <summary>Backup and restore; each test gets its own app and database because restores replace everything.</summary>
-public class BackupRestoreTests
-{
-    private static async Task<AppFactory> NewApp()
-    {
-        var f = new AppFactory();
-        await f.SeedAsync();
-        return f;
-    }
-
-    private static async Task<int> Rooms(AppFactory f)
-    {
-        using var scope = f.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Rooms.CountAsync();
-    }
-
-    private static async Task AddRoom(AppFactory f, string name)
-    {
-        using var scope = f.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var r = await db.Rooms.FirstAsync();
-        db.Rooms.Add(new Room { Name = name, FloorId = r.FloorId, PantryId = r.PantryId, LocationType = LocationType.Desk });
-        await db.SaveChangesAsync();
-    }
-
-    private static async Task<byte[]> DownloadBackup(HttpClient c)
-    {
-        var res = await c.GetAsync("/Admin/Backup/Download");
-        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-        Assert.Equal("application/zip", res.Content.Headers.ContentType?.MediaType);
-        return await res.Content.ReadAsByteArrayAsync();
-    }
-
-    private static byte[] Zip(params (string Name, byte[] Data)[] entries)
-    {
-        using var ms = new MemoryStream();
-        using (var z = new ZipArchive(ms, ZipArchiveMode.Create, true))
-            foreach (var (n, d) in entries) using (var s = z.CreateEntry(n).Open()) s.Write(d);
-        return ms.ToArray();
-    }
-
-    private static (byte[] Manifest, byte[] Db) Unzip(byte[] zip)
-    {
-        using var z = new ZipArchive(new MemoryStream(zip));
-        byte[] Read(string n) { using var s = z.GetEntry(n)!.Open(); using var m = new MemoryStream(); s.CopyTo(m); return m.ToArray(); }
-        return (Read("manifest.json"), Read("pantrygo.db"));
-    }
-
-    private static byte[] WithDb(byte[] manifest, byte[] db)
-    {
-        var node = System.Text.Json.Nodes.JsonNode.Parse(manifest)!;
-        node["databaseSha256"] = Convert.ToHexString(SHA256.HashData(db)).ToLowerInvariant();
-        return Zip(("manifest.json", Encoding.UTF8.GetBytes(node.ToJsonString())), ("pantrygo.db", db));
-    }
-
-    private static async Task<byte[]> ModifyDb(byte[] db, string sql)
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"pg-mod-{Guid.NewGuid():N}.db");
-        await File.WriteAllBytesAsync(path, db);
-        await using (var c = SqliteBackup.Open(path, readOnly: false))
-        {
-            await c.OpenAsync();
-            await using var cmd = c.CreateCommand();
-            cmd.CommandText = sql;
-            await cmd.ExecuteNonQueryAsync();
-        }
-        SqliteConnection.ClearAllPools();
-        var bytes = await File.ReadAllBytesAsync(path);
-        File.Delete(path);
-        return bytes;
-    }
-
-    private static async Task<RestoreInspection> Inspect(AppFactory f, byte[] zip)
-    {
-        using var scope = f.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<BackupService>().InspectZipAsync(new MemoryStream(zip), "test.zip");
-    }
-
-    [Fact]
-    public async Task Backup_zip_contains_consistent_database_and_manifest()
-    {
-        await using var f = await NewApp();
-        var c = await Http.SignIn(f, "admin", AppFactory.AdminPassword);
-        var zip = await DownloadBackup(c);
-        using (var z = new ZipArchive(new MemoryStream(zip)))
-            Assert.Equal(["manifest.json", "pantrygo.db"], z.Entries.Select(e => e.FullName).Order());
-        var (manifest, db) = Unzip(zip);
-        var m = JsonSerializer.Deserialize<BackupManifest>(manifest, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })!;
-        Assert.Equal("pantrygo-backup", m.Format);
-        Assert.False(m.IncludesDataProtectionKeys);
-        Assert.Equal(Convert.ToHexString(SHA256.HashData(db)).ToLowerInvariant(), m.DatabaseSha256);
-        Assert.Equal(await Rooms(f), m.Counts["Rooms"]);
-        Assert.Equal(2, m.Counts["AspNetUsers"]);
-        Assert.Contains(m.Migrations, x => x.EndsWith("_BrandedQrImages"));
-        var inspection = await Inspect(f, zip);
-        Assert.True(inspection.IsValid, string.Join(" ", inspection.Errors));
-    }
-
-    [Fact]
-    public async Task Restore_over_http_requires_confirmation_and_replaces_data()
-    {
-        await using var f = await NewApp();
-        var c = await Http.SignIn(f, "admin", AppFactory.AdminPassword);
-        var before = await Rooms(f);
-        var zip = await DownloadBackup(c);
-        await AddRoom(f, "Added after backup");
-        Assert.Equal(before + 1, await Rooms(f));
-
-        var token = await Http.TokenFrom(c, "/Admin/Backup");
-        var confirm = await Http.PostFile(c, "/Admin/Backup/Upload", "backup", zip, "b.zip", token);
-        var html = await confirm.Content.ReadAsStringAsync();
-        Assert.Contains("Confirm restore", html);
-        Assert.Contains("restore-compare", html);
-        Assert.Equal(before + 1, await Rooms(f)); // validation does not touch the live database
-
-        var stagedToken = Http.Hidden(html, "token");
-        var noConfirm = await Http.PostForm(c, "/Admin/Backup/Restore", Http.Token(html), new() { ["token"] = stagedToken, ["confirmText"] = "restore" });
-        Assert.Contains("type RESTORE", await noConfirm.Content.ReadAsStringAsync());
-        Assert.Equal(before + 1, await Rooms(f));
-
-        var res = await Http.PostForm(c, "/Admin/Backup/Restore", Http.Token(html), new() { ["token"] = stagedToken, ["confirmText"] = "RESTORE", ["understand"] = "true" });
-        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
-        Assert.Equal(before, await Rooms(f));
-        // The pre-restore backup exists and contains the room added after the backup (so the restore can be undone).
-        var index = await (await c.GetAsync("/Admin/Backup")).Content.ReadAsStringAsync(); // admin still signed in
-        Assert.Contains("Restore complete", index);
-        var pre = Regex.Match(index, "pre-restore-[0-9-]+\\.db").Value;
-        Assert.NotEmpty(pre);
-        using var scope = f.Services.CreateScope();
-        var undo = await scope.ServiceProvider.GetRequiredService<BackupService>().InspectServerBackupAsync(pre);
-        Assert.True(undo.IsValid, string.Join(" ", undo.Errors));
-        Assert.Equal(before + 1, undo.BackupCounts["Rooms"]);
-        scope.ServiceProvider.GetRequiredService<BackupService>().DeleteStaged(undo.Token);
-        // The site works normally afterwards.
-        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/Admin/Rooms")).StatusCode);
-    }
-
-    [Fact]
-    public async Task Damaged_incompatible_and_unsafe_backups_are_rejected()
-    {
-        await using var f = await NewApp();
-        var c = await Http.SignIn(f, "admin", AppFactory.AdminPassword);
-        var zip = await DownloadBackup(c);
-        var (manifest, db) = Unzip(zip);
-
-        async Task Rejected(byte[] file, string expected)
-        {
-            var r = await Inspect(f, file);
-            Assert.False(r.IsValid);
-            Assert.Contains(r.Errors, e => e.Contains(expected, StringComparison.OrdinalIgnoreCase));
-        }
-
-        await Rejected(Encoding.UTF8.GetBytes("this is not a zip"), "not a valid ZIP");
-        await Rejected(zip[..(zip.Length / 2)], "not a valid ZIP");                                         // truncated download
-        await Rejected(Zip(("manifest.json", manifest), ("pantrygo.db", db), ("../evil.txt", [1])), "unexpected entries");
-        await Rejected(Zip(("manifest.json", manifest), ("keys/key.xml", [1]), ("pantrygo.db", db)), "unexpected entries");
-        await Rejected(Zip(("pantrygo.db", db)), "missing");
-        var tampered = (byte[])db.Clone(); tampered[^100] ^= 0xFF;
-        await Rejected(Zip(("manifest.json", manifest), ("pantrygo.db", tampered)), "checksum");
-        await Rejected(WithDb(manifest, Encoding.UTF8.GetBytes("not sqlite at all, just text padding ..........")), "not a SQLite database");
-        var corrupt = (byte[])db.Clone(); for (var i = 4096; i < 4096 * 3 && i < corrupt.Length; i++) corrupt[i] = 0x5A;
-        await Rejected(WithDb(manifest, corrupt), "");
-        await Rejected(WithDb(manifest, await ModifyDb(db, "INSERT INTO __EFMigrationsHistory VALUES ('29991231000000_FromTheFuture', '99.0');")), "newer version");
-        await Rejected(WithDb(manifest, await ModifyDb(db, "DROP TABLE Orders;")), "not a PantryGo database");
-        await Rejected(WithDb(manifest, await ModifyDb(db, "PRAGMA foreign_keys=OFF; UPDATE Seats SET RoomId = 999999;")), "broken relationship");
-        await Rejected(WithDb(System.Text.Json.Nodes.JsonNode.Parse(manifest)!.AsObject().Also(n => n["format"] = "other").ToJsonString().Bytes(), db), "manifest");
-
-        // Nothing was staged or changed.
-        Assert.Equal(await Rooms(f), JsonSerializer.Deserialize<BackupManifest>(manifest, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })!.Counts["Rooms"]);
-        Assert.Empty(Directory.EnumerateFiles(Path.Combine(f.DataDir, "staging"), "restore-*"));
-
-        // Over HTTP the errors are listed and nothing changes.
-        var token = await Http.TokenFrom(c, "/Admin/Backup");
-        var page = await (await Http.PostFile(c, "/Admin/Backup/Upload", "backup", Zip(("manifest.json", manifest), ("pantrygo.db", tampered)), "bad.zip", token)).Content.ReadAsStringAsync();
-        Assert.Contains("restore-errors", page);
-        Assert.Contains("Nothing was changed", page);
-    }
-
-    [Fact]
-    public async Task Oversized_backup_is_rejected_before_unpacking()
-    {
-        await using var f = await NewApp();
-        await using var small = f.WithWebHostBuilder(b => b.UseSetting("PantryGo:MaxBackupUploadMegabytes", "1"));
-        using var scope = small.Services.CreateScope();
-        var big = Zip(("manifest.json", "{}"u8.ToArray()), ("pantrygo.db", RandomNumberGenerator.GetBytes(1536 * 1024)));
-        var r = await scope.ServiceProvider.GetRequiredService<BackupService>().InspectZipAsync(new MemoryStream(big), "big.zip");
-        Assert.False(r.IsValid);
-        Assert.Contains(r.Errors, e => e.Contains("1 MB limit"));
-    }
-
-    [Fact]
-    public async Task Failed_restore_rolls_back_and_site_recovers()
-    {
-        await using var f = await NewApp();
-        var c = await Http.SignIn(f, "admin", AppFactory.AdminPassword);
-        var zip = await DownloadBackup(c);
-        await AddRoom(f, "Must survive a failed restore");
-        var expected = await Rooms(f);
-
-        f.Services.GetRequiredService<RestoreHooks>().OnStep = step => step == "after-copy" ? throw new IOException("simulated disk failure") : Task.CompletedTask;
-        RestoreResult result;
-        using (var scope = f.Services.CreateScope())
-        {
-            var svc = scope.ServiceProvider.GetRequiredService<BackupService>();
-            var inspection = await svc.InspectZipAsync(new MemoryStream(zip), "b.zip");
-            Assert.True(inspection.IsValid);
-            result = await svc.RestoreAsync(inspection.Token!, null, "test");
-        }
-        f.Services.GetRequiredService<RestoreHooks>().OnStep = null;
-        Assert.False(result.Success);
-        Assert.Contains("put back exactly as it was", result.Message);
-        Assert.True(File.Exists(result.PreRestoreBackup));
-        Assert.Equal(expected, await Rooms(f));
-        using (var scope = f.Services.CreateScope())
-            Assert.True(await scope.ServiceProvider.GetRequiredService<AppDbContext>().Rooms.AnyAsync(r => r.Name == "Must survive a failed restore"));
-        Assert.False(f.Services.GetRequiredService<MaintenanceGate>().IsActive);
-        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/Admin/Rooms")).StatusCode);
-        Assert.Equal("ok", await SqliteBackup.IntegrityCheckAsync(Path.Combine(f.DataDir, "test.db")));
-    }
-
-    [Fact]
-    public async Task Requests_get_503_while_a_restore_holds_the_gate()
-    {
-        await using var f = await NewApp();
-        var gate = f.Services.GetRequiredService<MaintenanceGate>();
-        Assert.True(gate.TryBegin("someone-else"));
-        try
-        {
-            var res = await f.Client().GetAsync("/");
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
-            Assert.True(res.Headers.Contains("Retry-After"));
-            Assert.False(gate.TryBegin("second"));
-        }
-        finally { gate.End("someone-else"); }
-        Assert.NotEqual(HttpStatusCode.ServiceUnavailable, (await f.Client().GetAsync("/")).StatusCode);
-    }
-
-    [Fact]
-    public async Task Older_backup_is_upgraded_after_restore()
-    {
-        await using var f = await NewApp();
-        var c = await Http.SignIn(f, "admin", AppFactory.AdminPassword);
-        var (manifest, db) = Unzip(await DownloadBackup(c));
-        // Simulate a backup taken before the BrandedQrImages migration existed.
-        var old = await ModifyDb(db, "DROP TABLE LocationQrImages; DELETE FROM __EFMigrationsHistory WHERE MigrationId LIKE '%_BrandedQrImages';");
-        using var scope = f.Services.CreateScope();
-        var svc = scope.ServiceProvider.GetRequiredService<BackupService>();
-        var inspection = await svc.InspectZipAsync(new MemoryStream(WithDb(manifest, old)), "old.zip");
-        Assert.True(inspection.IsValid, string.Join(" ", inspection.Errors));
-        Assert.Single(inspection.PendingMigrations);
-        var result = await svc.RestoreAsync(inspection.Token!, null, "test");
-        Assert.True(result.Success, result.Message);
-        using var s2 = f.Services.CreateScope();
-        Assert.Equal(0, await s2.ServiceProvider.GetRequiredService<AppDbContext>().LocationQrImages.CountAsync()); // table recreated by migration
     }
 }
 

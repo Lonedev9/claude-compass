@@ -27,7 +27,7 @@ public class OrderServiceTests
     private static PlaceOrderLine Line(int item, int qty, params int[] mods) =>
         new() { MenuItemId = item, Quantity = qty, ModifierIds = [.. mods] };
 
-    [Fact]
+    [DbFact]
     public async Task Places_an_order_with_items_modifiers_and_location_snapshot()
     {
         var s = await Setup();
@@ -52,7 +52,7 @@ public class OrderServiceTests
         Assert.Contains(t.Notifier.Sent, n => n.OrderId == order.Id && n.Kind == "created" && n.PantryId == order.PantryId);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Location_names_in_the_qr_payload_are_ignored()
     {
         var s = await Setup();
@@ -70,7 +70,7 @@ public class OrderServiceTests
         Assert.Equal("Pantry 3N", order.Pantry);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Identical_lines_are_merged_and_different_modifiers_are_not()
     {
         var s = await Setup();
@@ -83,7 +83,7 @@ public class OrderServiceTests
         Assert.Equal([3, 1], qty);
     }
 
-    [Theory]
+    [DbTheory]
     [InlineData(null, false)]
     [InlineData("", false)]
     [InlineData("0", false)]
@@ -105,7 +105,7 @@ public class OrderServiceTests
         if (ok) Assert.Equal(int.Parse(seat!.Trim()).ToString(), (await t.NewContext().Orders.SingleAsync()).Seat);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Seat_is_ignored_when_the_room_does_not_allocate_seats()
     {
         var s = await Setup();
@@ -117,7 +117,7 @@ public class OrderServiceTests
         Assert.Null((await t.NewContext().Orders.SingleAsync()).Seat);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Rejects_invalid_orders_without_writing_anything()
     {
         var s = await Setup();
@@ -140,7 +140,7 @@ public class OrderServiceTests
         Assert.Empty(t.Notifier.Sent);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Inactive_room_pantry_item_or_category_cannot_be_ordered()
     {
         var s = await Setup();
@@ -167,7 +167,7 @@ public class OrderServiceTests
         }
     }
 
-    [Fact]
+    [DbFact]
     public async Task Line_and_item_limits_are_enforced()
     {
         var s = await Setup();
@@ -179,7 +179,7 @@ public class OrderServiceTests
         Assert.Contains("at most 1", r.Error);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Staff_status_changes_follow_rules_and_detect_conflicts()
     {
         var s = await Setup();
@@ -202,7 +202,7 @@ public class OrderServiceTests
         Assert.Equal(3, t.Notifier.Sent.Count); // created + 2 changes
     }
 
-    [Fact]
+    [DbFact]
     public async Task Customer_can_cancel_only_while_new()
     {
         var s = await Setup();
@@ -225,7 +225,7 @@ public class OrderServiceTests
         Assert.True(cancelled.CancelledByCustomer);
     }
 
-    [Fact]
+    [DbFact]
     public async Task Today_view_returns_only_this_pantrys_orders_for_the_local_day()
     {
         var s = await Setup();
@@ -244,7 +244,7 @@ public class OrderServiceTests
         Assert.Equal([today.OrderId], list.Select(o => o.Id));
     }
 
-    [Fact]
+    [DbFact]
     public async Task Confirmation_lookup_is_by_token_only()
     {
         var s = await Setup();
@@ -259,7 +259,7 @@ public class OrderServiceTests
 
 public class ReportServiceTests
 {
-    [Fact]
+    [DbFact]
     public async Task Consumption_sums_quantities_excludes_cancelled_and_lists_unordered_items()
     {
         await using var t = await TestDb.CreateAsync();
