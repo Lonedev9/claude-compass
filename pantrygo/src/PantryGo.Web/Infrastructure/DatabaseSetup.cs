@@ -73,6 +73,8 @@ public static class DatabaseStartup
         {
             await using var scope = app.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            // Fail fast on a wrong password or unreachable server: EF Core's own existence check retries login failures for a minute.
+            await ProbeAsync(db.Database.GetConnectionString()!, allowMissingDatabase: true, CancellationToken.None);
             if (app.Configuration.GetValue("PantryGo:AutoMigrate", true))
             {
                 var pending = (await db.Database.GetPendingMigrationsAsync()).ToList();
@@ -104,13 +106,39 @@ public static class DatabaseStartup
         }
         catch (Exception ex) when (ex is SqlException or InvalidOperationException or DbUpdateException or TimeoutException)
         {
-            var hint = ex is SqlException { Number: 18456 } ? " Login failed: check the user name and password in the connection string."
-                     : ex is SqlException { Number: 4060 } ? " The database does not exist or the user cannot open it."
-                     : ex is SqlException { Number: 262 or 2760 or 1088 } ? " The database user lacks permission to change the schema (needs db_owner or db_ddladmin to apply migrations)."
-                     : ex is SqlException { Number: 53 or -2 or 258 or 10060 } ? " The SQL Server could not be reached (server name, port, or remote connections)."
-                     : "";
-            Fail(status, paths, log, "The database could not be prepared: " + ex.GetType().Name + (ex is SqlException se ? $" {se.Number}" : "") + "." + hint, ex);
+            Fail(status, paths, log, "The database could not be prepared: " + Explain(ex), ex);
         }
+    }
+
+    /// <summary>A short explanation of a database error for logs and console output (never includes the connection string).</summary>
+    public static string Explain(Exception ex)
+    {
+        var hint = ex is SqlException { Number: 18456 } ? " Login failed: check the user name and password in the connection string."
+                 : ex is SqlException { Number: 4060 } ? " The database does not exist or the user cannot open it."
+                 : ex is SqlException { Number: 262 or 2760 or 1088 or 229 or 1031 } ? " The database user lacks a permission (applying migrations needs db_owner or db_ddladmin)."
+                 : ex is SqlException { Number: 53 or -2 or 258 or 10060 or 11001 or 40 or 2 } ? " The SQL Server could not be reached (server name, port, firewall, or remote connections not allowed)."
+                 : "";
+        return ex.GetType().Name + (ex is SqlException se ? $" {se.Number}" : "") + "." + hint;
+    }
+
+    /// <summary>
+    /// Opens a plain connection with a short timeout and runs SELECT 1. Unlike EF Core's CanConnect/Exists, this does not
+    /// retry login failures for a minute. With <paramref name="allowMissingDatabase"/>, "cannot open database" is not an
+    /// error (EF migrations create the database when the login may do so, as on a developer machine).
+    /// </summary>
+    public static async Task ProbeAsync(string connectionString, bool allowMissingDatabase, CancellationToken ct)
+    {
+        var b = new SqlConnectionStringBuilder(connectionString);
+        if (b.ConnectTimeout > 15) b.ConnectTimeout = 15;
+        b.Pooling = false;
+        try
+        {
+            await using var c = new SqlConnection(b.ConnectionString);
+            await c.OpenAsync(ct);
+            await using var cmd = new SqlCommand("SELECT 1", c) { CommandTimeout = 15 };
+            await cmd.ExecuteScalarAsync(ct);
+        }
+        catch (SqlException ex) when (allowMissingDatabase && ex.Number == 4060) { }
     }
 
     private static void Fail(DatabaseStatus status, AppPaths paths, ILogger log, string message, Exception? ex)

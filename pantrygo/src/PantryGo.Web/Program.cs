@@ -203,8 +203,13 @@ app.UseMiddleware<MustChangePasswordMiddleware>();
 
 app.MapHub<OrdersHub>("/hubs/orders");
 // Anonymous health probe for the host or an uptime monitor: no details, just whether the database answers.
+// Health check for monitoring: answers "ok" only when startup succeeded and the database answers now. It never shows details.
 app.MapGet("/healthz", async (DatabaseStatus status, AppDbContext db, CancellationToken ct) =>
-    status.Ready && await db.Database.CanConnectAsync(ct) ? Results.Text("ok") : Results.Text("unavailable", statusCode: 503));
+{
+    if (!status.Ready) return Results.Text("unavailable", statusCode: 503);
+    try { await DatabaseStartup.ProbeAsync(db.Database.GetConnectionString()!, allowMissingDatabase: false, ct); return Results.Text("ok"); }
+    catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or InvalidOperationException) { return Results.Text("unavailable", statusCode: 503); }
+});
 app.MapControllers();
 app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}").WithStaticAssets();
 

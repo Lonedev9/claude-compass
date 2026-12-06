@@ -136,7 +136,7 @@ Status formula (`cr844_ordermaster-FormulaDefinitions.yaml`): 1 New, 2 InProgres
 
 | Source behaviour | Replacement | Status |
 |---|---|---|
-| Dataverse tables | EF Core entities + SQLite migrations; integer keys = the legacy auto-number IDs | Implemented |
+| Dataverse tables | EF Core entities + SQL Server migrations (SQLite until 2026-12-04); integer keys = the legacy auto-number IDs | Implemented |
 | Calculated `*_id` columns | Navigation properties / foreign keys | Implemented |
 | Order Now (QR `d`, menu, modifiers, sweetener, cart, seat) | `/Order/Order-Now` (legacy URL kept) | Implemented; see deviations |
 | 3-table insert | One server-side transactional `POST` that re-validates everything | Implemented (improved) |
@@ -147,7 +147,7 @@ Status formula (`cr844_ordermaster-FormulaDefinitions.yaml`): 1 New, 2 InProgres
 | QR flow + qrserver.com | QR content generated on the server (QRCoder), same `?d=` format, printable sheet | Implemented, no external call |
 | Order list | `/Orders` (Staff/Admin) with summary, filters, paging | Implemented |
 | Master/menu lists + forms | Admin CRUD screens (create, details, edit, activate/deactivate; no hard delete) | Implemented |
-| Menu-item note image | Image upload stored in SQLite (type and size validated) | Implemented |
+| Menu-item note image | Image upload stored in the database (type and size validated) | Implemented |
 | Power BI home dashboard | **Not in export.** Replaced by a native consumption report (BRD) | Native report implemented |
 | Entra ID / open registration | Local accounts, Staff and Admin roles, no public registration, CLI first-admin | Implemented per approved scope |
 

@@ -60,13 +60,15 @@ from a view that shows *all* columns:
 
 ## Running the import
 
-Always on the server, from the site folder, as an account that can write to the data directory:
+From your own computer, with the target database's connection string in `appsettings.Secrets.json` or
+`ConnectionStrings__PantryGo` (see [DEPLOY-MYASPNET.md](DEPLOY-MYASPNET.md)), or from a published folder on a server you administer.
+The database user needs `ALTER` on the tables (`db_owner`), because keeping the Dataverse IDs uses `IDENTITY_INSERT`:
 
 ```powershell
 # 1) Check first: reads everything, validates every row and link, writes nothing.
 .\PantryGo.Web.exe import-dataverse --source D:\Import\data.zip --dry-run
 
-# 2) Import. A verified backup is written to <DataDirectory>\backups first.
+# 2) Import. A logical backup ZIP is written to <DataDirectory>\backups first (on the computer running the command).
 .\PantryGo.Web.exe import-dataverse --source D:\Import\data.zip
 
 # Excel/CSV folder plus a folder of photos:

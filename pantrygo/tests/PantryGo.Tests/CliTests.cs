@@ -204,9 +204,12 @@ public sealed class CliTests : IAsyncLifetime
     public async Task Wrong_password_is_reported_without_echoing_it()
     {
         var bad = new SqlConnectionStringBuilder(_cs) { Password = "Wr0ngPassword-not-real", ConnectTimeout = 5 }.ConnectionString;
+        var sw = Stopwatch.StartNew();
         var r = await RunWith(bad, "", "check-db");
         Assert.NotEqual(0, r.Code);
+        Assert.Contains("Login failed", r.Output);
         Assert.DoesNotContain("Wr0ngPassword-not-real", r.Output);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(30), $"took {sw.Elapsed}: a login failure must not be retried for a minute");
     }
 
     [DbFact]

@@ -34,13 +34,32 @@ Each entry is a checkpoint, and each has a matching git commit on branch `claude
 - [x] Backup ZIP download, validated restore with confirmation, maintenance gate, pre-restore backup, automatic rollback, offline `restore` CLI. web.config upload limit for that endpoint only.
 - [x] Tests: 148 passing (23 new). Browser run of all three features, openpyxl/LibreOffice workbooks, CLI restore. No vulnerable packages.
 
+## 2026-12-06: conversion to SQL Server (myASP.NET .NET Pro)
+- [x] Provider switched to EF Core SQL Server; SQLite migrations replaced by `InitialSqlServer`; explicit case-insensitive
+      collation on name columns; filtered unique indexes; Data Protection keys in the database.
+- [x] Secrets: `appsettings.Secrets.json` / `PANTRYGO_SECRETS_FILE` / environment; never committed, published or logged.
+      Startup failures → 503 + `logs/startup-error.txt`; fast connection probe (a wrong password no longer costs 61 s); `/healthz`.
+- [x] Logical backup (format 2) and transactional restore with permission checks; legacy SQLite ZIPs accepted;
+      no `.bak` buttons. Unique server-backup names (bug found by the rollback test).
+- [x] CLI from the administrator's computer: `check-db`, `transfer-sqlite`, `create-admin-script`, ZIP `backup`/`restore`;
+      `migrate` also creates roles. `IDENTITY_INSERT` for imports with explicit IDs.
+- [x] Tests ported to a disposable SQL Server 2022 (`PANTRYGO_TEST_SQLSERVER`), new SQL Server, startup, permission,
+      concurrency and legacy-transfer tests with a real backup from the SQLite version: **166 passed, 0 failed**.
+- [x] Published site run on SQL Server with transferred data in headless Chromium (ordering, live dashboard over
+      WebSocket, admin pages, backup), zero console errors. `win-x64` self-contained publish inspected. No vulnerable packages.
+- [x] `deploy/myaspnet/` settings, `deploy/sql/PantryGo-schema.sql` (verified idempotent), docs DEPLOY-MYASPNET,
+      DATA-MIGRATION, TESTING; README, OPERATIONS, DEPLOY-IIS, FINAL-REPORT updated.
+- [ ] **On the host (not done; requires access):** run the acceptance checklist in DEPLOY-MYASPNET §9 on a new site and
+      database, including a restore; read the trial site's logs to establish the cause of its HTTP 500. Not production-ready until then.
+
 ## Next (requires decisions or access; see FINAL-REPORT §5)
 - [ ] Receive the Dataverse data export (see DATA-IMPORT.md), dry-run it, then import (decide on order history).
 - [ ] Decide the backup destination and whether a proxy sits in front of IIS.
-- [ ] Staging deployment on Windows Server/IIS.
+- [ ] Staging deployment on myASP.NET (new site and database; see DEPLOY-MYASPNET.md).
 - [ ] User acceptance testing on real phones and tablets.
 
 ## How to resume
 1. `export PATH=$HOME/.dotnet:$PATH`
-2. `cd pantrygo && dotnet build && dotnet test`
-3. Continue with the first unchecked item above.
+2. Start a disposable SQL Server and set `PANTRYGO_TEST_SQLSERVER` (docs/TESTING.md).
+3. `cd pantrygo && dotnet build && dotnet test`
+4. Continue with the first unchecked item above.

@@ -1,27 +1,39 @@
 # PantryGo: operations guide
 
 This guide covers the first administrator, user management, backups and restore.
-For installation on IIS, see [DEPLOY-IIS.md](DEPLOY-IIS.md).
+For installation, see [DEPLOY-MYASPNET.md](DEPLOY-MYASPNET.md) (shared hosting) or [DEPLOY-IIS.md](DEPLOY-IIS.md) (own server).
 
-In the examples, `PantryGo.Web.exe` is run from the site folder (for example `D:\Sites\PantryGo`), in an
-elevated PowerShell running as an account that can write to the data folder. Each command first prints
-`Database: <path>`. **Check that it is the production database before you continue.**
+The commands in this guide run **on your own computer** (`dotnet run --project src/PantryGo.Web -c Release -- <command>`)
+or from a published folder (`PantryGo.Web.exe <command>`), with the connection string of the target database in
+`appsettings.Secrets.json` or `ConnectionStrings__PantryGo`. Each command first prints
+`Database: SQL Server '<server>', database '<name>', user <user>`. **Check that it is the intended database before you
+continue.** No command has to run on the web server.
 
 ## 1. First administrator (secure setup)
 
-PantryGo ships with **no accounts, no default password, and no public registration page**. The only way to
-create the first administrator is to run a command on the server, which requires an interactive
-logon to the server.
+PantryGo ships with **no accounts, no default password, and no public registration or setup page**. Create the first
+administrator in one of these ways:
 
-```powershell
-cd D:\Sites\PantryGo
-.\PantryGo.Web.exe create-admin --username sami --display-name "Sami"
-```
+- **Transferred accounts.** If you moved the data from the SQLite version ([DATA-MIGRATION.md](DATA-MIGRATION.md)), the
+  existing administrators keep their passwords. Nothing else is needed.
+- **`create-admin`**, when your computer can reach the database:
+  ```bash
+  dotnet run --project src/PantryGo.Web -c Release -- create-admin --username sami --display-name "Sami"
+  ```
+- **`create-admin-script`**, when the database cannot be reached from your computer (shared hosting without remote SQL
+  access). It needs no connection and writes a one-time T-SQL script with the password **hash**:
+  ```bash
+  dotnet run --project src/PantryGo.Web -c Release -- create-admin-script --username sami --out admin.sql
+  ```
+  Run `admin.sql` once in the host's SQL tool after the site has started at least once, then delete the file. The
+  script stops without changing anything if an administrator or a user with that name already exists.
+
+For both commands:
 
 - You are prompted for the password twice, and it is not echoed. Policy: at least 12 characters, with at least one upper-case letter, one lower-case letter and one digit.
-- The command refuses to run if an administrator already exists. Add further administrators from the web UI (**Admin → Users**). In an emergency, run it again with `--additional`.
+- They refuse if an administrator already exists. Add further administrators from the web UI (**Admin → Users**). In an emergency, run again with `--additional`.
 - Scripted use only: `--password-stdin` reads the password from the first line of standard input. Do not put passwords on the command line or in scripts that are saved to disk.
-- The password is stored only as an ASP.NET Core Identity hash (PBKDF2).
+- The password is stored only as an ASP.NET Core Identity hash (PBKDF2). It is never printed or logged.
 
 If the site starts with no administrator, it writes a warning to its log as a reminder.
 
@@ -91,120 +103,127 @@ Passwords are chosen at creation time and are never stored in these documents or
 
 ## 4. Backups
 
-The database is a single SQLite file, `pantrygo.db`, in the data directory. It holds everything the app stores:
-users and password hashes, locations, the menu and menu images, branded QR images, orders and settings.
-There are no other uploaded files. Because the site runs SQLite in WAL mode,
-**do not copy the `.db` file while the site is running**: the copy can be inconsistent. All the backup methods below use SQLite's
-online backup API and check the copy with `PRAGMA integrity_check`.
+All application data is in the SQL Server database: users and password hashes, locations, the menu and menu images,
+branded QR images, orders, settings, and the Data Protection keys. There are no uploaded files on disk.
 
-### From the browser
+Use **two independent kinds of backup**:
 
-**Admin → Backup & Restore → Download backup** downloads `pantrygo-backup-<UTC timestamp>.zip`. It contains:
+| Kind | Made by | Contains | Restored by |
+|---|---|---|---|
+| **Logical backup** (ZIP) | PantryGo: browser download, server copy, or `backup` command | Every PantryGo table as JSON, with IDs, plus `manifest.json` (row counts, SHA-256 per table, migrations, version). **No** Data Protection keys, no schema. | PantryGo's restore (browser or `restore` command), into a database of the same or a newer PantryGo version. |
+| **Full database backup** (`.bak`) | The hosting control panel, or SQL Server on your own server | The whole database, including schema and keys | The hosting control panel / SQL Server |
+
+PantryGo does **not** make or restore `.bak` files. On shared hosting, `BACKUP DATABASE` writes the file on the SQL
+Server machine, where the site cannot read it, so the app does not offer it. Whether the host's control panel can
+create, download, upload and restore `.bak` files, and how long it keeps them, must be checked on the host (it has not
+been verified). **Admin → Backup & Restore** shows whether the database user has the `BACKUP DATABASE` permission, for
+information only.
+
+### Logical backup from the browser
+
+**Admin → Backup & Restore → Download backup** downloads `pantrygo-backup-<UTC timestamp>.zip`:
 
 | Entry | Content |
 |---|---|
-| `pantrygo.db` | consistent copy of the whole database (single file, no `-wal`/`-shm`) |
-| `manifest.json` | format version, app version, creation time and user, SHA-256 of `pantrygo.db`, applied migrations, row counts |
+| `manifest.json` | format `pantrygo-backup` version 2, app version, time and user, migrations, row counts, one SHA-256 per table file |
+| `data/<Table>.json` | `{ "table", "columns", "rows" }`: one file per PantryGo table, binary values (images) as base64, times in UTC |
 
-**Not included:** the Data Protection keys (`keys\` folder) and configuration files such as `appsettings.Production.json`, which hold no
-application data. Back these up separately (see below). The ZIP contains password hashes and personal data, so store it like any other confidential backup.
+All tables are read in **one transaction** (SNAPSHOT isolation if the database allows it, otherwise SERIALIZABLE, which
+briefly holds back writes), so the backup is consistent while the site is in use. Reading needs only `SELECT`.
 
-### From the command line
+The ZIP contains password hashes and personal data: store it like any confidential backup.
 
-```powershell
-.\PantryGo.Web.exe backup
-# -> <DataDirectory>\backups\pantrygo-20261203-020000.db (integrity_check: ok)
-.\PantryGo.Web.exe backup --out \\backupserver\pantrygo\pantrygo-$(Get-Date -Format yyyyMMdd-HHmm).db
-.\PantryGo.Web.exe backup --out D:\Backups\pantrygo-$(Get-Date -Format yyyyMMdd-HHmm).zip   # same ZIP as the browser download
+### From the command line (your computer)
+
+```bash
+dotnet run --project src/PantryGo.Web -c Release -- backup --out D:/Backups/pantrygo-2026-12-06.zip   # never overwrites
+dotnet run --project src/PantryGo.Web -c Release -- backup                                          # into the data folder's backups/
 ```
 
-A non-zero exit code means the backup or its integrity check failed.
+A non-zero exit code means the backup failed. A scheduled backup can run on any computer that can reach the database
+(Windows Task Scheduler, cron). On shared hosting without remote SQL access, download backups from the browser and rely
+on the host's database backups.
 
-**Recommended schedule:** a nightly Windows Task Scheduler job running `backup`, then copy the file off the server
-(your normal file-backup system can pick up `backups\`). Keep at least 14 daily and 12 monthly copies,
-and delete old local copies, for example with `Get-ChildItem backups\*.db | Where LastWriteTime -lt (Get-Date).AddDays(-14) | Remove-Item`.
-That folder also holds the automatic `pre-restore-*.db` copies; they follow the same retention.
-
-Example scheduled task, run as an account with access to the data folder:
-
-```powershell
-$action  = New-ScheduledTaskAction -Execute 'D:\Sites\PantryGo\PantryGo.Web.exe' -Argument 'backup' -WorkingDirectory 'D:\Sites\PantryGo'
-$trigger = New-ScheduledTaskTrigger -Daily -At 2:00am
-Register-ScheduledTask -TaskName 'PantryGo backup' -Action $action -Trigger $trigger -User 'DOMAIN\svc-pantrygo' -Password (Read-Host 'Service account password')
-```
+**Recommended:** a logical backup at least daily and before every change (import, restore, upgrade), kept off the
+server (14 daily and 12 monthly copies), **plus** the host's own database backups.
 
 ### Authentication keys and sessions
 
-Also back up the **`keys\` folder** in the data directory. These are the ASP.NET Core Data Protection keys, which sign the sign-in cookies
-and form tokens. On Windows they are encrypted with DPAPI for the app-pool identity, so they can only be used on the same server and account.
-That is why they are not in the backup ZIP.
+The Data Protection keys (sign-in cookies and form tokens) are stored in the database table `DataProtectionKeys` by
+default. A **full** database backup includes them; a **logical** backup does not, and a logical restore never replaces
+them.
 
 | Situation | Effect on sessions |
 |---|---|
-| Restore on the same server (keys unchanged) | Users stay signed in. A user who does not exist in the backup, or whose password or security stamp differs there, is signed out within 5 minutes (the security-stamp check). |
-| Restore on a new server or after losing `keys\` | Everyone is signed out once, and pages open in a browser must be reloaded before a form can be submitted. No data is lost. |
-
-Test a restore at least once before go-live.
+| Logical restore into the same database | Users stay signed in. A user who does not exist in the backup, or whose password or security stamp differs there, is signed out within 5 minutes (the security-stamp check). |
+| Logical restore into a new database, or a move from the SQLite version | Everyone is signed out once, and pages open in a browser must be reloaded before a form can be submitted. No data is lost. |
+| Full database restore (`.bak`) | Keys come back with the database: sessions issued after that backup are signed out. |
 
 ## 5. Restore
 
-### From the browser (online, recommended)
+### From the browser
 
-1. **Admin → Backup & Restore → Restore from a backup**, choose a ZIP downloaded from PantryGo and click **Check backup**.
-   The live database is not touched yet. The upload is checked for:
-   - size: at most `PantryGo:MaxBackupUploadMegabytes`, default 256 MB, and the database inside at most 8× that;
-   - ZIP structure: exactly `manifest.json` and `pantrygo.db`, with no folders, `..` or other entries;
-   - a SHA-256 match with the manifest;
-   - a SQLite header and `PRAGMA integrity_check`;
-   - the PantryGo tables present;
-   - migration history: a backup from a newer version is refused, and an older one is upgraded after the restore;
-   - `foreign_key_check`;
-   - the same page size as the live database.
-2. The confirmation page shows the backup's date, author and version, and compares the row counts now and after the restore (users, locations, menu, images, orders).
-   Tick the box and type **RESTORE** to confirm. **Cancel** deletes the staged file.
+1. **Admin → Backup & Restore → Restore from a backup**, choose a ZIP downloaded from PantryGo (this version or the
+   earlier SQLite version) and click **Check backup**. The live database is not touched yet. The upload is checked for:
+   - size: at most `PantryGo:MaxBackupUploadMegabytes` (default 256 MB), and the content at most 8× that;
+   - ZIP structure: only `manifest.json` and `data/<Table>.json` (or `pantrygo.db` for the SQLite version), no folders or `..`;
+   - the SHA-256 of every table file (SQLite version: of the database file, plus `PRAGMA integrity_check`);
+   - format and migration history: a backup from a **newer** version is refused; an older one is accepted;
+   - every row: column names, types, required values, maximum lengths, duplicate keys, and every relationship between tables;
+   - the database user's permissions (`SELECT`, `INSERT`, `DELETE`, and `ALTER` to keep the IDs).
+2. The confirmation page shows the backup's date, author and version, and compares the row counts now and after the
+   restore. Tick the box and type **RESTORE** to confirm. **Cancel** deletes the staged file.
 3. During the restore:
-   1. The site enters maintenance mode: other requests get *503 "being restored"* and requests already running are allowed to finish (up to 30 s).
-   2. A copy of the current database is saved as `backups\pre-restore-<timestamp>.db`.
-   3. The backup is written into the live database through SQLite's backup API, as one transaction.
-   4. `integrity_check` runs, then migrations, then the roles check.
-   5. Maintenance mode ends. This usually takes a few seconds.
-4. **If any step fails**, the pre-restore copy is written back automatically and the page says so; nothing is lost.
-   If that rollback also fails, the site stays in maintenance mode (503) until it is restarted. Use the offline procedure with the `pre-restore-*.db` file named in the message.
-5. **To undo a restore**, use **Backups on the server → Restore…** on the `pre-restore-…` file. That restore goes through the same checks and confirmation.
+   1. The site enters maintenance mode: other requests get *503 "being restored"*; requests already running may finish (up to 30 s).
+   2. A logical backup of the current data is saved as `backups/pre-restore-<timestamp>.zip`. If that fails, the restore does not start.
+   3. In **one SQL Server transaction**, all PantryGo tables are emptied and refilled from the backup with the original
+      IDs (`SqlBulkCopy` with identity values kept, constraints checked). New records continue after the highest restored ID.
+   4. Maintenance mode ends. This usually takes a few seconds.
+4. **If any step fails**, the transaction is rolled back by SQL Server: the data is exactly as before, and the page says so.
+5. **To undo a restore**, use **Backups on the server → Restore…** on the `pre-restore-…` file.
 
-The online restore assumes the IIS app pool runs a **single worker process** (the default; do not enable web gardens),
-because maintenance mode is per process.
+If **Restore is not possible on this server** appears, the database user lacks `ALTER` (or another listed permission),
+or the data folder is not writable. Restore needs `db_owner` (or `db_ddladmin` plus read/write). Ask the host for the
+permission, or use the host's database restore. The page still validates backups.
 
-### Offline (guided procedure)
+The restore assumes a **single worker process** (no web garden), because maintenance mode is per process.
 
-Use this procedure if the browser restore is not possible: the site will not start, the backup is larger than the upload limit, the page sizes differ, or the site is stuck in maintenance mode.
+### From the command line (your computer)
 
-1. Stop the site: `Stop-WebAppPool PantryGo` (or stop it in IIS Manager). Wait until `w3wp.exe` for the pool has exited.
-2. Open PowerShell as an administrator in the site folder and check the backup without changing anything:
-   ```powershell
-   .\PantryGo.Web.exe restore --file D:\Backups\pantrygo-backup-20261204-020000.zip
-   ```
-   It prints the same checks and the before/after counts. Use the name of a file in `backups\` (for example `pre-restore-20261204-101500.db`) to go back to a server-side copy.
-3. Restore:
-   ```powershell
-   .\PantryGo.Web.exe restore --file D:\Backups\pantrygo-backup-20261204-020000.zip --yes
-   ```
-   It saves `backups\pre-restore-<timestamp>.db`, restores, applies migrations, and rolls back on failure. A non-zero exit code means nothing was changed, or the change was rolled back.
-4. Start the site: `Start-WebAppPool PantryGo`, then sign in and check **Admin → Backup & Restore** and a few pages.
+```bash
+dotnet run --project src/PantryGo.Web -c Release -- restore --file path/to/pantrygo-backup.zip          # validate only
+dotnet run --project src/PantryGo.Web -c Release -- restore --file path/to/pantrygo-backup.zip --yes    # restore
+```
 
-As a last resort, with the site stopped, you can replace the file by hand. Rename the current `pantrygo.db`, `pantrygo.db-wal` and `pantrygo.db-shm`.
-Copy the `pantrygo.db` from inside the ZIP, or a `.db` from `backups\`, into the data directory as `pantrygo.db`. Never restore old `-wal` or `-shm` files.
-Run `PantryGo.Web.exe migrate`, then start the site.
+Same checks, pre-restore backup and single transaction as the browser. The site may keep running, but requests made
+by the site during the restore may wait for it or see partial results only after it commits; restore at a quiet time.
+
+### Recovery paths
+
+| Problem | Recovery |
+|---|---|
+| Wrong data entered, bad import | Logical restore of the last good backup, or the automatic `pre-restore-…` / `pantrygo-…` backup made before the import. |
+| Database lost or damaged | Host's database restore (`.bak`); or create an empty database, start the site (schema), then a logical restore. |
+| Site folder lost | Redeploy the package and `appsettings.Secrets.json`. `App_Data/backups` is lost with it, so keep backups off the server. |
+| Connection string / password lost | Reset the database user's password in the control panel and update `appsettings.Secrets.json`. |
+| Data Protection keys lost | Everyone signs in again; no data is lost. |
+
+**Test a restore on the target host before go-live** (see the checklist in [DEPLOY-MYASPNET.md §9](DEPLOY-MYASPNET.md#9-acceptance-checklist-on-the-host-before-calling-it-production-ready)).
 
 ## 6. Upgrades
 
-1. Run `backup`.
-2. Publish the new version over the site folder. The data directory, being outside the site folder, is untouched. The publish output never contains a database.
-3. Recycle the app pool. Pending migrations are applied at startup. If you prefer to apply them by hand, set `PantryGo:AutoMigrate` to `false` and run `migrate`.
+1. Download a logical backup, and make a host-level database backup.
+2. Publish the new version over the site folder, without deleting extra files (`App_Data`, `appsettings.Secrets.json`).
+3. Recycle the site. Pending migrations are applied at startup. If `PantryGo:AutoMigrate` is `false`, run `migrate` from
+   your computer or `deploy/sql/PantryGo-schema.sql` in the host's SQL tool first.
 
 ## 7. Logs
 
-On Windows, ASP.NET Core writes **warnings and errors** to the Windows Event Log (Application log) by default:
+If the database cannot be reached or prepared at startup, the site answers **503** and writes the reason (never the
+password) to `<DataDirectory>/logs/startup-error.txt`; `/healthz` answers `ok` or `unavailable`.
+
+On Windows, ASP.NET Core writes **warnings and errors** to the Windows Event Log (Application log) by default (on shared
+hosting this log is usually not visible to you):
 lockouts, failed status updates, unhandled errors, and the "no administrator" reminder. Startup failures
 of the hosting module appear there under the source "IIS AspNetCore Module V2".
 

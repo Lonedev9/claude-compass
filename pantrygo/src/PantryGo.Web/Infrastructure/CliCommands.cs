@@ -29,6 +29,12 @@ public static class CliCommands
             var cs = app.Configuration.GetConnectionString(DbSettings.ConnectionStringName);
             if (DbSettings.Problem(cs) is { } problem) { output.WriteLine(problem); return 1; }
             output.WriteLine($"Database: {DbSettings.Describe(cs)}");
+            try { await DatabaseStartup.ProbeAsync(cs!, allowMissingDatabase: true, CancellationToken.None); }
+            catch (Microsoft.Data.SqlClient.SqlException ex)
+            {
+                output.WriteLine("Cannot connect: " + DatabaseStartup.Explain(ex));
+                return 1;
+            }
         }
 
         switch (command)
@@ -173,9 +179,10 @@ public static class CliCommands
 
     private static async Task<int> CheckDbAsync(IServiceProvider sp, AppDbContext db, TextWriter output)
     {
-        if (!await db.Database.CanConnectAsync())
+        try { await DatabaseStartup.ProbeAsync(db.Database.GetConnectionString()!, allowMissingDatabase: false, CancellationToken.None); }
+        catch (Microsoft.Data.SqlClient.SqlException ex)
         {
-            output.WriteLine("Cannot connect. Check the server name, database name, user and password, and that the host allows remote connections.");
+            output.WriteLine("Cannot open the database: " + DatabaseStartup.Explain(ex));
             return 1;
         }
         var facts = await db.Database.SqlQueryRaw<DatabaseStartup.ServerFacts>(
